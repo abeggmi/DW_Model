@@ -3,7 +3,7 @@ import numpy as np
 import bisect
 
 
-class DataHandler:
+class DW_Algorithm:
     def __init__(self, buffer_size=1000):
         self.voltage_buffer = deque(maxlen=buffer_size)
         self.current_buffer = deque(maxlen=buffer_size)        
@@ -91,10 +91,14 @@ class DataHandler:
 
 
     def run(self, voltage_data=None, current_data=None, orb_voltage_data=None, orb_switch_data=None, orb_tacho_data=None):
-        for v, i, ov in zip(voltage_data, current_data, orb_voltage_data):
+      
+        for v, i in zip(voltage_data, current_data):
             self.voltage_buffer.append(v)
             self.current_buffer.append(i)
-            self.orb_voltage_buffer.append(ov)
+            
+        if orb_voltage_data is not None:
+            for ov in orb_voltage_data:
+                self.orb_voltage_buffer.append(ov)
 
         if orb_switch_data is not None and orb_tacho_data is not None:
             for os, ot in zip(orb_switch_data, orb_tacho_data):
@@ -141,7 +145,6 @@ class DataHandler:
         self.arc_start_quality(voltage_buffer, condition_dict)
         self.turbulence(voltage_buffer, current_buffer, condition_dict)
         self.arc_off(voltage_buffer, condition_dict)
-        self.get_rolling_mean()
         self.pulsing(voltage_buffer, current_buffer, condition_dict)
         self.tacho_selfcalibration(orb_tacho_buffer, orb_switch_buffer)
         self.orb_localisation(orb_tacho_buffer, orb_switch_buffer)       
