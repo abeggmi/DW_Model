@@ -5,6 +5,7 @@ import bisect
 
 class DW_Algorithm:
     def __init__(self, buffer_size=1000):
+        self.buffer_size = buffer_size
         self.voltage_buffer = deque(maxlen=buffer_size)
         self.current_buffer = deque(maxlen=buffer_size)        
         self.orb_voltage_buffer = deque(maxlen=buffer_size)
@@ -111,9 +112,22 @@ class DW_Algorithm:
         self.check_conditions()
         return self.condition_dict
     
+    def getLoc(self):
+        if (len(self.orbLoc) > 0):
+            return self.orbLoc[-1]
+        else:
+            return 0
+
     
-    def get_data(self, OCAL_value):
-        self.stats_dict['OCAL'] = OCAL_value
+    def setOcal(self, ocal):
+        self.stats_dict['OCAL'] = ocal
+        print("set ocal value:",ocal)
+    
+    def get_stats_dict(self):
+        return self.stats_dict
+    
+    def set_stats_dict(self,stats_dict):
+        self.stats_dict=stats_dict
 
     
     def time_ticker(self):
@@ -476,17 +490,20 @@ class DW_Algorithm:
 #####################################################
 ################## ORBITAL WELDING ##################
     def tacho_selfcalibration(self, tacho_data, switch_data, switch_threshold=0.5):         
+        
         # Create binary switch value
         switch_values = np.where(np.abs(switch_data) <= switch_threshold, 0, 1)
         self.tacho_switch.extend(switch_values)
 
    # Track switch off events
-        if len(self.tacho_switch) > 1:     
+        if len(self.tacho_switch) > 1: 
+               
             if self.tacho_switch[-1] == 0 and self.switch_flag == 1:   #Switch is off but was on so far
                 self.switch_flag = 0
                 self.switch_off_index.append(self.chunks_processed - 1)
                 # Calculate the sum of integrals between 1. and 2. switch off events
                 if len(self.switch_off_index) == 2:
+                    print("2x switch off")
                     start_index = self.switch_off_index[-2]
                     end_index = self.switch_off_index[-1]
                     summed_integrals = np.sum(self.tacho_integral[start_index:end_index])
@@ -497,15 +514,103 @@ class DW_Algorithm:
 
         
     def orb_localisation(self, tacho_data, switch_data, switch_threshold=0.5):   
-        self.stats_dict['OCAL'] = -0.0527561564054602
         ## Estimation for localisation if no calibration value avaiable
         if np.abs(np.mean(tacho_data)) > 0.01 and self.switch_flag == 1 and self.estimationFlag == 0:
             self.estimationChunk.append(self.chunks_processed - 1)
         elif np.abs(np.mean(tacho_data)) > 0.01 and self.switch_flag == 0 and self.estimationFlag == 0:
             self.estimationFlag = 1
-            self.estimateLoc = 2.4/(np.sum(self.tacho_integral[self.estimationChunk[0]:self.estimationChunk[-1]]))   
+            self.estimateLoc = 6.0/(np.sum(self.tacho_integral[self.estimationChunk[0]:self.estimationChunk[-1]]))   
  
         if self.stats_dict['OCAL'] == 0:
             self.orbLoc.append(np.abs(np.sum(self.tacho_integral[:self.chunks_processed])*np.array(self.estimateLoc))) 
         else:
             self.orbLoc.append(np.abs(np.sum(self.tacho_integral[:self.chunks_processed])*np.array(self.stats_dict['OCAL'])))
+            
+    def reset(self):
+        self.voltage_buffer = deque(maxlen=self.buffer_size)
+        self.current_buffer = deque(maxlen=self.buffer_size)        
+        self.orb_voltage_buffer = deque(maxlen=self.buffer_size)
+        self.orb_switch_buffer = deque(maxlen=10)  # Adjusted for different sampling rate
+        self.orb_tacho_buffer = deque(maxlen=10)  # Adjusted for different sampling rate
+
+        #Global Metrics
+        self.meanVoltage = []
+        self.meanVoltageAbs = []
+        self.meanCurrent = []
+        self.meanCurrentAbs = []
+        self.VoltageDownsaple = None
+        self.CurrentDownsaple = None
+        self.chunks_processed = 0
+        self.ArcAttemptTrack = []
+        self.VoltageStd = []
+        self.maxVoltageValue = []
+        self.minVoltageValue = []
+        
+        #Arc On
+        self.ArcOnCriteria = []        
+        #Arc Start Failure
+        self.ArcStartMon = []              
+        #Arc Start 
+        self.ASA_Criteria = []  
+        self.ASATime = 0
+        #Arc Start Time        
+        self.StartTime = 0        
+        self.HFStartDetect = 0        
+        #Arc Stable      
+        self.Slope_Criteria = []
+        #ACDC
+        self.CurrentSign = []           
+        #Turbulence
+        self.MeanArray = []
+        self.RangeArray = []
+        self.all_rolling_means = []
+        self.turbulence_times = []
+        #Gas Flow Rate
+        self.GasFlowCriteria = []
+        
+        #Arc Quality
+        self.peak_detected = False
+        self.voltage_below_35_time = None
+        self.rate_of_change_calculated = False
+        self.voltage_data_accumulated = np.array([], dtype=float)
+        self.samples_needed_for_roc = 2000        
+        self.state = "listening_ignition"
+        self.ind_asq = 0
+        
+        # Pulsing
+        self.chunks_processed = 0
+        self.mean_current = None
+        self.PulsingZeroCrossing = []
+        self.CurrentMeanArray = []        
+        self.PulsCurrentBuffer = []        
+        self.PulsOvershootMax = []
+        self.PulsOvershootMin = []
+        self.PulsUndershootMax = []
+        self.PulsUndershootMin = []       
+        self.PulsCrossingUpwards = []
+        self.PulsCrossingDownwards = []
+        self.hasProcessedVoltages = False
+        self.PulsCrossingUpwardsVoltage = []
+        self.PulsCrossingDownwardsVoltage = []
+        
+        
+        # Orbital Autocalibration
+        self.tacho_integral = []
+        self.tacho_switch = []
+        self.switch_off_index = []  # Initialize the last switch off index
+        self.switch_flag = 1 # 1: Switch on, 0: switch off
+        self.orbital_selfcalib = []
+        self.estimationFlag = 0
+        self.estimationChunk = []
+        self.estimateLoc = 0
+        
+        # Orbital Localisation
+        self.orbLoc = []
+        
+        self.condition_dict = {'ASA': 0, 'AON': 0, 'ASL': 0, 'ASM': 0, 'AST': 0, 'ASF': 0, 'IMO': 0, 'POL': 0, 'AUA':0, 'TUR':0, 'GCI':0, 'GFR':0, 'ASQ':0, 'PT1':0, 'PT2':0, 'PI1':0, 'PI2':0, 'PV1':0, 'PV2':0}
+        self.threshold = {'HFUL': 85, 'TSUL':35, 'TSUH':80, 'USLP':0.001, 'TAVE': 0.025, 'TRAN': 5}
+        self.stats_dict = {'OCAL': 0}
+
+        
+        
+        

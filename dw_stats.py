@@ -7,6 +7,7 @@ class DW_Stats:
 
     Attributes:
         measurements: list of DW_Measurement objects
+        ocal_list : list of calibration values
         .... others?
 
     Methods:
@@ -19,6 +20,7 @@ class DW_Stats:
     def __init__(self):
         self.nr_of_measurements = 0
         self.measurement = []
+        self.ocal_list = []
         
     def print(self):
         
@@ -34,4 +36,8 @@ class DW_Stats:
     def reset(self):
         self.nr_of_measurements = 0
         self.measurement = []
+        self.ocal_list = []
+        
+    def addOcal(self,ocal):
+        self.ocal_list.append(ocal)
         
