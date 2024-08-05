@@ -183,9 +183,9 @@ class DW_Algorithm:
         # current_stage = stages[0]
         # Initialize a dictionary to hold the active conditions for each stage
         stage_conditions = {
-            "Preflow": ["arc_start_attempt"],
+            "Preflow": ["arc_start_attempt", "arc_start_quality"],
             "Arc Start": ["arc_on", "arc_start_quality", "tacho_selfcalibration", "orb_localisation"],
-            "Rotor delay": ["arc_stable", "tacho_selfcalibration", "orb_localisation","acdc", "polarity", "arc_start_failure"],
+            "Rotor delay": ["arc_stable", "arc_start_quality", "tacho_selfcalibration", "orb_localisation","acdc", "polarity", "arc_start_failure"],
             "Sectors": ["acdc","arc_stable", "arc_voltage", "turbulence", "polarity", "acdc", "pulsing", "arc_start_failure", "gas_coverage", "gas_flow_ratc", "tacho_selfcalibration", "orb_localisation"],
             "Downslope": ["arc_off", "tacho_selfcalibration", "orb_localisation"],
             "Post Flow": ["arc_off", "tacho_selfcalibration", "orb_localisation"]
@@ -384,6 +384,7 @@ class DW_Algorithm:
             self.PulsingZeroCrossing = []
             self.CurrentMeanArray = []
             self.PulsCurrentBuffer = []
+            self.orbLoc = []
             keys_to_reset = ['AON', 'ASM', 'ASA', 'ASL', 'ASF', 'AST', 'TUR', 'AUA', 'GFR', 'GCI', 'ASQ', 'PT1', 'PT2', 'PI1', 'PI2']
             for key in keys_to_reset:
                 condition_dict[key] = 0    
