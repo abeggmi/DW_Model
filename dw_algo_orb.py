@@ -154,42 +154,23 @@ class DW_Algorithm_orb:
         orb_voltage_buffer = np.array(self.orb_voltage_buffer)
         orb_tacho_buffer = np.array(self.orb_tacho_buffer)
         orb_switch_buffer = np.array(self.orb_switch_buffer)
-        #self.call_conditions(voltage_buffer, current_buffer, orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer, self.condition_dict)
         self.update_metrics(voltage_buffer, current_buffer,orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer)
         self.sequences(voltage_buffer, current_buffer, orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer, self.condition_dict)
 
-    def call_conditions(self, voltage_buffer, current_buffer, orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer, condition_dict):
-        """Check conditions."""
-        # self.time_ticker()
-        self.update_metrics(voltage_buffer, current_buffer,orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer)  
-        self.arc_start_attempt(voltage_buffer, condition_dict)
-        self.arc_on(voltage_buffer, condition_dict)
-        self.arc_stable(voltage_buffer, condition_dict)
-        self.arc_start_failure()
-        self.acdc(current_buffer, condition_dict)
-        self.polarity(voltage_buffer, condition_dict)
-        self.arc_voltage(voltage_buffer, current_buffer, condition_dict)
-        self.gas_coverage()
-        self.gas_flow_rate()
-        self.arc_start_quality(voltage_buffer, condition_dict)
-        self.turbulence(voltage_buffer, current_buffer, condition_dict)
-        self.arc_off(voltage_buffer, condition_dict)
-        self.pulsing(voltage_buffer, current_buffer, condition_dict)
-        self.tacho_selfcalibration(orb_tacho_buffer, orb_switch_buffer)
-        self.orb_localisation(orb_tacho_buffer, orb_switch_buffer)       
 
     def sequences(self, voltage_buffer, current_buffer, orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer, condition_dict):
         stages = ["Preflow", "Arc Start", "Upslope", "Rotor delay", "Sectors", "Downslope", "Post Flow"]
         # current_stage = stages[0]
         # Initialize a dictionary to hold the active conditions for each stage
         stage_conditions = {
-            "Preflow": ["arc_start_attempt", "arc_start_quality"],
-            "Arc Start": ["arc_on", "arc_start_quality", "tacho_selfcalibration", "orb_localisation"],
-            "Rotor delay": ["arc_stable", "arc_start_quality", "tacho_selfcalibration", "orb_localisation","acdc", "polarity", "arc_start_failure"],
+            "Preflow": ["arc_start_quality", "arc_start_attempt"],
+            "Arc Start": ["arc_start_quality", "arc_on","tacho_selfcalibration", "orb_localisation"],
+            "Rotor delay": ["arc_start_quality", "arc_stable", "tacho_selfcalibration", "orb_localisation","acdc", "polarity", "arc_start_failure"],
             "Sectors": ["acdc","arc_stable", "arc_voltage", "turbulence", "polarity", "acdc", "pulsing", "arc_start_failure", "gas_coverage", "gas_flow_ratc", "tacho_selfcalibration", "orb_localisation"],
             "Downslope": ["arc_off", "tacho_selfcalibration", "orb_localisation"],
             "Post Flow": ["arc_off", "tacho_selfcalibration", "orb_localisation"]
         }
+        
         
         def enable_conditions(conditions):
             """Enable only the specified conditions."""
@@ -237,15 +218,18 @@ class DW_Algorithm_orb:
         elif self.current_stage == "Preflow" and self.condition_dict.get("ASA") == 1:
             self.current_stage = "Arc Start"
             condition_dict['SEQ'] = self.current_stage
+            print('Arc Start')
             enable_conditions(stage_conditions[self.current_stage])
        
         # Arc Start / Rotor Delay
-        elif self.current_stage == "Arc Start" and self.voltage_below_35_time is not None:
-            self.current_stage = "Rotor delay"
-            condition_dict['SEQ'] = self.current_stage
-            self.ArcStartTime = (self.voltage_below_35_time - self.ind_asq)*0.000025
-            print('Arc Start Time: ', self.ArcStartTime)
-            enable_conditions(stage_conditions[self.current_stage])
+        elif self.current_stage == "Arc Start":
+                enable_conditions(stage_conditions[self.current_stage])                
+                if self.voltage_below_35_time is not None:
+                    self.current_stage = "Rotor delay"
+                    condition_dict['SEQ'] = self.current_stage
+                    self.ArcStartTime = (self.voltage_below_35_time - self.ind_asq) * 0.000025
+                    print('Arc Start Time: ', self.ArcStartTime)
+                    enable_conditions(stage_conditions[self.current_stage])
             
         # Rotor Delay / Sectors
         elif self.current_stage == "Rotor delay" and self.meanTachoAbs[-1] > 0.01:

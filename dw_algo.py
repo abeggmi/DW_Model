@@ -144,7 +144,6 @@ class DW_Algorithm:
 
 
     def call_conditions(self, voltage_buffer, current_buffer, orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer, condition_dict):
-        print('Non-orbital')
         """Check conditions."""
         # self.time_ticker()
         self.update_metrics(voltage_buffer, current_buffer,orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer)  
