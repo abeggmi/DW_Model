@@ -11,7 +11,6 @@ class DW_Algorithm:
         self.orb_voltage_buffer = deque(maxlen=buffer_size)
         self.orb_switch_buffer = deque(maxlen=10)  # Adjusted for different sampling rate
         self.orb_tacho_buffer = deque(maxlen=10)  # Adjusted for different sampling rate
-        self.current_stage = "Preflow"
 
         #Global Metrics
         self.meanVoltage = []
@@ -25,17 +24,7 @@ class DW_Algorithm:
         self.VoltageStd = []
         self.maxVoltageValue = []
         self.minVoltageValue = []
-        self.slopes = []
-        self.slope_times = []
-        self.regression_window = 50
-        self.meanTachoAbs = []
-                
-        # Sequencing
-        self.ArcStartTime = 0
-        self.UpslopeTime = 0
-        self.StartDownslope = 0
-        self.DownslopeTime = 0
-
+        
         #Arc On
         self.ArcOnCriteria = []        
         #Arc Start Failure
@@ -97,15 +86,12 @@ class DW_Algorithm:
         # Orbital Localisation
         self.orbLoc = []
         
-        self.condition_dict = {'ASA': 0, 'AON': 0, 'ASL': 0, 'ASM': 0, 'AST': 0, 'ASF': 0, 'IMO': 0, 'POL': 0, 'AUA':0, 'TUR':0, 'GCI':0, 'GFR':0, 'ASQ':0, 'PT1':0, 'PT2':0, 'PI1':0, 'PI2':0, 'PV1':0, 'PV2':0, 'SEQ':0}
+        self.condition_dict = {'ASA': 0, 'AON': 0, 'ASL': 0, 'ASM': 0, 'AST': 0, 'ASF': 0, 'IMO': 0, 'POL': 0, 'AUA':0, 'TUR':0, 'GCI':0, 'GFR':0, 'ASQ':0, 'PT1':0, 'PT2':0, 'PI1':0, 'PI2':0, 'PV1':0, 'PV2':0}
         self.threshold = {'HFUL': 85, 'TSUL':35, 'TSUH':80, 'USLP':0.001, 'TAVE': 0.025, 'TRAN': 5}
-        self.stats_dict = {'OCAL': 0}
-
-        print("init finisehd")
+        self.stats_dict = {}
 
 
     def run(self, voltage_data=None, current_data=None, orb_voltage_data=None, orb_switch_data=None, orb_tacho_data=None):
-
       
         for v, i in zip(voltage_data, current_data):
             self.voltage_buffer.append(v)
@@ -154,9 +140,8 @@ class DW_Algorithm:
         orb_voltage_buffer = np.array(self.orb_voltage_buffer)
         orb_tacho_buffer = np.array(self.orb_tacho_buffer)
         orb_switch_buffer = np.array(self.orb_switch_buffer)
-        #self.call_conditions(voltage_buffer, current_buffer, orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer, self.condition_dict)
-        self.update_metrics(voltage_buffer, current_buffer,orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer)
-        self.sequences(voltage_buffer, current_buffer, orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer, self.condition_dict)
+        self.call_conditions(voltage_buffer, current_buffer, orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer, self.condition_dict)
+
 
     def call_conditions(self, voltage_buffer, current_buffer, orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer, condition_dict):
         """Check conditions."""
@@ -175,106 +160,6 @@ class DW_Algorithm:
         self.turbulence(voltage_buffer, current_buffer, condition_dict)
         self.arc_off(voltage_buffer, condition_dict)
         self.pulsing(voltage_buffer, current_buffer, condition_dict)
-        self.tacho_selfcalibration(orb_tacho_buffer, orb_switch_buffer)
-        self.orb_localisation(orb_tacho_buffer, orb_switch_buffer)       
-
-    def sequences(self, voltage_buffer, current_buffer, orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer, condition_dict):
-        stages = ["Preflow", "Arc Start", "Upslope", "Rotor delay", "Sectors", "Downslope", "Post Flow"]
-        # current_stage = stages[0]
-        # Initialize a dictionary to hold the active conditions for each stage
-        stage_conditions = {
-            "Preflow": ["arc_start_attempt", "arc_start_quality"],
-            "Arc Start": ["arc_on", "arc_start_quality", "tacho_selfcalibration", "orb_localisation"],
-            "Rotor delay": ["arc_stable", "arc_start_quality", "tacho_selfcalibration", "orb_localisation","acdc", "polarity", "arc_start_failure"],
-            "Sectors": ["acdc","arc_stable", "arc_voltage", "turbulence", "polarity", "acdc", "pulsing", "arc_start_failure", "gas_coverage", "gas_flow_ratc", "tacho_selfcalibration", "orb_localisation"],
-            "Downslope": ["arc_off", "tacho_selfcalibration", "orb_localisation"],
-            "Post Flow": ["arc_off", "tacho_selfcalibration", "orb_localisation"]
-        }
-        
-        def enable_conditions(conditions):
-            """Enable only the specified conditions."""
-            # # Always call the functions that should be enabled in all stages
-            # Call the conditions that are enabled for the current stage
-            for condition in conditions:
-                if condition == "arc_start_attempt":
-                    self.arc_start_attempt(voltage_buffer, condition_dict)
-                elif condition == "arc_start_quality":
-                    self.arc_start_quality(voltage_buffer, condition_dict)
-                elif condition == "arc_on":
-                    self.arc_on(voltage_buffer, condition_dict)
-                elif condition == "arc_stable":
-                    self.arc_stable(voltage_buffer, condition_dict)
-                elif condition == "arc_off":
-                    self.arc_off(voltage_buffer, condition_dict)
-                elif condition == "arc_voltage":
-                    self.arc_voltage(voltage_buffer, current_buffer, condition_dict)
-                elif condition == "turbulence":
-                    self.turbulence(voltage_buffer, current_buffer, condition_dict)
-                elif condition == "polarity":
-                    self.polarity(voltage_buffer, condition_dict)
-                elif condition == "acdc":
-                    self.acdc(current_buffer, condition_dict)
-                elif condition == "pulsing":
-                    self.pulsing(voltage_buffer, current_buffer, condition_dict)
-                elif condition == "tacho_selfcalibration":
-                    self.tacho_selfcalibration(orb_tacho_buffer, orb_switch_buffer)
-                elif condition == "orb_localisation":
-                    self.orb_localisation(orb_tacho_buffer, orb_switch_buffer)
-                elif condition == "gas_flow_rate":
-                    self.gas_flow_rate()
-        
-
-        # # Initialize flags for parallel stages
-        arc_start_complete = False
-        upslope_complete = False
-        rotor_delay_complete = False
-        
-        # Preflow
-        if self.current_stage == "Preflow" and self.condition_dict.get("ASA") == 0:
-            enable_conditions(stage_conditions[self.current_stage])
-        
-        # Preflow / Arc Start
-        elif self.current_stage == "Preflow" and self.condition_dict.get("ASA") == 1:
-            self.current_stage = "Arc Start"
-            condition_dict['SEQ'] = self.current_stage
-            enable_conditions(stage_conditions[self.current_stage])
-       
-        # Arc Start / Rotor Delay
-        elif self.current_stage == "Arc Start" and self.voltage_below_35_time is not None:
-            self.current_stage = "Rotor delay"
-            condition_dict['SEQ'] = self.current_stage
-            self.ArcStartTime = (self.voltage_below_35_time - self.ind_asq)*0.000025
-            print('Arc Start Time: ', self.ArcStartTime)
-            enable_conditions(stage_conditions[self.current_stage])
-            
-        # Rotor Delay / Sectors
-        elif self.current_stage == "Rotor delay" and self.meanTachoAbs[-1] > 0.01:
-            RotorDelayTime = (self.chunks_processed*1000 - self.voltage_below_35_time)*0.000025
-            print('Rotor Delay: ', RotorDelayTime )# 
-            self.current_stage = "Sectors"
-            condition_dict['SEQ'] = self.current_stage
-            enable_conditions(stage_conditions[self.current_stage])
-            
-        # Sectors / Downslope
-        elif self.current_stage == "Sectors" and self.slopes and self.slopes[-1] < -0.02:
-            self.current_stage = "Downslope"            
-            self.StartDownslope = self.chunks_processed 
-            condition_dict['SEQ'] = self.current_stage
-
-
-        # Downslope / Post Flow
-        elif self.current_stage == "Downslope" and self.meanCurrentAbs[-1] < 0.1:            
-            self.DownslopeTime = (self.chunks_processed - self.StartDownslope)*0.025
-            print('Downslope Time: ', self.DownslopeTime)           
-            self.current_stage = "Post Flow"
-            condition_dict['SEQ'] = self.current_stage
-       
-        # Upslope parallel sequence
-        elif self.slopes and self.slopes[-1] < 0.01 and self.UpslopeTime == 0:
-            self.UpslopeTime = (self.chunks_processed*1000 - self.voltage_below_35_time)*0.000025
-            print('Upslope Time: ', self.UpslopeTime)
-            enable_conditions(stage_conditions[self.current_stage])
-       
 
 
     def update_metrics(self, voltage_data, current_data,orb_tacho_data, orb_switch_data, orb_voltage_data):       
@@ -288,10 +173,8 @@ class DW_Algorithm:
         # Calculate metrics for current
         self.meanCurrent.append(np.mean(current_chunk))
         self.meanCurrentAbs.append(np.mean(np.abs(current_chunk)))
+        # self.meanCurrentAbs.append(np.abs(self.meanCurrent[-1]))
         
-        # Calculate metrics for tacho
-        self.meanTachoAbs.append(np.mean(np.abs(orb_tacho_data)))
-
         self.VoltageDownsaple = voltage_data[-1000:][::10]
         self.CurrentDownsaple = current_data[-1000:][::10]
         
@@ -301,36 +184,10 @@ class DW_Algorithm:
         self.minVoltageValue.append(np.min(voltage_chunk))
         
         if self.condition_dict['ASA'] == 1:              # Append the current index to ArcAttemptTrack when ASA is set to 1
-            self.ArcAttemptTrack.append(1)  
-            
-        integral = np.trapz(orb_tacho_data[np.abs(orb_tacho_data) > 0.1])
-        self.tacho_integral.append(integral)
+            self.ArcAttemptTrack.append(1)              
+
         
-        # Perform linear regression if enough new values have been added
-        if self.state == "collecting_data" or "calculation_done" and self.voltage_below_35_time is not None:
-            # if len(self.meanCurrent) >= self.regression_window and self.chunks_processed > (self.voltage_below_35_time // 1000):
-            if len(self.meanCurrent) >= self.regression_window and self.chunks_processed > (self.voltage_below_35_time // 1000)+self.regression_window:
-                self.calculate_slope()
-                # self.all_rolling_means.append(self.meanCurrent[-1])
-    
-    def calculate_slope(self):
-        # Use the most recent regression_window values for linear regression
-        y = np.array(self.meanCurrent[-self.regression_window:])
-        x = np.arange(len(self.meanCurrent) - self.regression_window, len(self.meanCurrent))
         
-        # Normalize x to prevent overflow
-        x = x - np.mean(x)
-        
-        # Calculate slope using the formula
-        n = len(x)
-        sum_x = np.sum(x)
-        sum_y = np.sum(y)
-        sum_xx = np.sum(x * x)
-        sum_xy = np.sum(x * y)
-        
-        slope = (n * sum_xy - sum_x * sum_y) / (n * sum_xx - sum_x**2)
-        self.slopes.append(slope)
-        self.all_rolling_means.append(slope)
 
     def arc_start_attempt(self, voltage_buffer, condition_dict):
         if condition_dict['ASA'] == 0 and condition_dict['AON'] == 0:
@@ -384,7 +241,6 @@ class DW_Algorithm:
             self.PulsingZeroCrossing = []
             self.CurrentMeanArray = []
             self.PulsCurrentBuffer = []
-            self.orbLoc = []
             keys_to_reset = ['AON', 'ASM', 'ASA', 'ASL', 'ASF', 'AST', 'TUR', 'AUA', 'GFR', 'GCI', 'ASQ', 'PT1', 'PT2', 'PI1', 'PI2']
             for key in keys_to_reset:
                 condition_dict[key] = 0    
@@ -629,42 +485,7 @@ class DW_Algorithm:
 
 #####################################################
 ################## ORBITAL WELDING ##################
-    def tacho_selfcalibration(self, tacho_data, switch_data, switch_threshold=0.5):         
-        
-        # Create binary switch value
-        switch_values = np.where(np.abs(switch_data) <= switch_threshold, 0, 1)
-        self.tacho_switch.extend(switch_values)
 
-   # Track switch off events
-        if len(self.tacho_switch) > 1: 
-               
-            if self.tacho_switch[-1] == 0 and self.switch_flag == 1:   #Switch is off but was on so far
-                self.switch_flag = 0
-                self.switch_off_index.append(self.chunks_processed - 1)
-                # Calculate the sum of integrals between 1. and 2. switch off events
-                if len(self.switch_off_index) == 2:
-                    print("2x switch off")
-                    start_index = self.switch_off_index[-2]
-                    end_index = self.switch_off_index[-1]
-                    summed_integrals = np.sum(self.tacho_integral[start_index:end_index])
-                    self.stats_dict['OCAL'] = 360/summed_integrals
-    
-            if len(self.tacho_switch) > 1 and self.tacho_switch[-1] == 1 and self.switch_flag == 0:   #Switch in on but was off
-                self.switch_flag = 1
-
-        
-    def orb_localisation(self, tacho_data, switch_data, switch_threshold=0.5):   
-        ## Estimation for localisation if no calibration value avaiable
-        if np.abs(np.mean(tacho_data)) > 0.01 and self.switch_flag == 1 and self.estimationFlag == 0:
-            self.estimationChunk.append(self.chunks_processed - 1)
-        elif np.abs(np.mean(tacho_data)) > 0.01 and self.switch_flag == 0 and self.estimationFlag == 0:
-            self.estimationFlag = 1
-            self.estimateLoc = 6.0/(np.sum(self.tacho_integral[self.estimationChunk[0]:self.estimationChunk[-1]]))   
- 
-        if self.stats_dict['OCAL'] == 0:
-            self.orbLoc.append(np.abs(np.sum(self.tacho_integral[:self.chunks_processed])*np.array(self.estimateLoc))) 
-        else:
-            self.orbLoc.append(np.abs(np.sum(self.tacho_integral[:self.chunks_processed])*np.array(self.stats_dict['OCAL'])))
             
     def reset(self):
         self.voltage_buffer = deque(maxlen=self.buffer_size)
@@ -749,7 +570,82 @@ class DW_Algorithm:
         
         self.condition_dict = {'ASA': 0, 'AON': 0, 'ASL': 0, 'ASM': 0, 'AST': 0, 'ASF': 0, 'IMO': 0, 'POL': 0, 'AUA':0, 'TUR':0, 'GCI':0, 'GFR':0, 'ASQ':0, 'PT1':0, 'PT2':0, 'PI1':0, 'PI2':0, 'PV1':0, 'PV2':0}
         self.threshold = {'HFUL': 85, 'TSUL':35, 'TSUH':80, 'USLP':0.001, 'TAVE': 0.025, 'TRAN': 5}
-        self.stats_dict = {'OCAL': 0}
+        self.stats_dict = {}
+
+            
+    def reset(self):
+        self.voltage_buffer = deque(maxlen=self.buffer_size)
+        self.current_buffer = deque(maxlen=self.buffer_size)        
+        self.orb_voltage_buffer = deque(maxlen=self.buffer_size)
+        self.orb_switch_buffer = deque(maxlen=10)  # Adjusted for different sampling rate
+        self.orb_tacho_buffer = deque(maxlen=10)  # Adjusted for different sampling rate
+
+        #Global Metrics
+        self.meanVoltage = []
+        self.meanVoltageAbs = []
+        self.meanCurrent = []
+        self.meanCurrentAbs = []
+        self.VoltageDownsaple = None
+        self.CurrentDownsaple = None
+        self.chunks_processed = 0
+        self.ArcAttemptTrack = []
+        self.VoltageStd = []
+        self.maxVoltageValue = []
+        self.minVoltageValue = []
+        
+        #Arc On
+        self.ArcOnCriteria = []        
+        #Arc Start Failure
+        self.ArcStartMon = []              
+        #Arc Start 
+        self.ASA_Criteria = []  
+        self.ASATime = 0
+        #Arc Start Time        
+        self.StartTime = 0        
+        self.HFStartDetect = 0        
+        #Arc Stable      
+        self.Slope_Criteria = []
+        #ACDC
+        self.CurrentSign = []           
+        #Turbulence
+        self.MeanArray = []
+        self.RangeArray = []
+        self.all_rolling_means = []
+        self.turbulence_times = []
+        #Gas Flow Rate
+        self.GasFlowCriteria = []
+        
+        #Arc Quality
+        self.peak_detected = False
+        self.voltage_below_35_time = None
+        self.rate_of_change_calculated = False
+        self.voltage_data_accumulated = np.array([], dtype=float)
+        self.samples_needed_for_roc = 2000        
+        self.state = "listening_ignition"
+        self.ind_asq = 0
+        
+        # Pulsing
+        self.chunks_processed = 0
+        self.mean_current = None
+        self.PulsingZeroCrossing = []
+        self.CurrentMeanArray = []        
+        self.PulsCurrentBuffer = []        
+        self.PulsOvershootMax = []
+        self.PulsOvershootMin = []
+        self.PulsUndershootMax = []
+        self.PulsUndershootMin = []       
+        self.PulsCrossingUpwards = []
+        self.PulsCrossingDownwards = []
+        self.hasProcessedVoltages = False
+        self.PulsCrossingUpwardsVoltage = []
+        self.PulsCrossingDownwardsVoltage = []
+        
+        
+
+        
+        self.condition_dict = {'ASA': 0, 'AON': 0, 'ASL': 0, 'ASM': 0, 'AST': 0, 'ASF': 0, 'IMO': 0, 'POL': 0, 'AUA':0, 'TUR':0, 'GCI':0, 'GFR':0, 'ASQ':0, 'PT1':0, 'PT2':0, 'PI1':0, 'PI2':0, 'PV1':0, 'PV2':0}
+        self.threshold = {'HFUL': 85, 'TSUL':35, 'TSUH':80, 'USLP':0.001, 'TAVE': 0.025, 'TRAN': 5}
+
 
         
         
