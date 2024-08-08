@@ -23,6 +23,9 @@ class DWModel:
         
         self.mode = mode
         
+    def setConfig(self,config):
+        self.config = config
+        
     def startMeasurement(self): # only used in live mode
         
         # reset the algorithm
