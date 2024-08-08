@@ -1,5 +1,6 @@
 
 from DW_Model.dw_algo import DW_Algorithm
+from DW_Model.dw_algo_orb import DW_Algorithm_orb
 from DW_Model.dw_stats import DW_Stats
 
 
@@ -8,7 +9,12 @@ class DWModel:
     def __init__(self, config):
         self.mode = 1        # 0: normal, 1: orbital
         self.config = config
-        self.dw_algorithm = DW_Algorithm()
+                
+        if self.mode == 0:      # Select the algorithm based on the mode at initialization
+            self.dw_algorithm = DW_Algorithm()
+        elif self.mode == 1:
+            self.dw_algorithm = DW_Algorithm_orb()
+
         self.dw_stats = DW_Stats()         # DW_Stats contains a list of DW_Measurement objects
         
     def reset(self):
@@ -18,8 +24,10 @@ class DWModel:
     def setMode(self, mode):
         if (mode==0):
             print("set mode: normal")
+            self.dw_algorithm = DW_Algorithm()  
         else:
             print("set mode: orbital")
+            self.dw_algorithm = DW_Algorithm_orb()  
         
         self.mode = mode
         
@@ -32,8 +40,9 @@ class DWModel:
         self.dw_algorithm.reset()
         
         # if ocal value is available, add it to dw_algorithm
-        if (self.dw_stats.ocal_list!=[]): 
-            self.dw_algorithm.setOCAL(self.dw_stats.ocal_list[-1])
+        if (self.mode==1):
+            if (self.dw_stats.ocal_list!=[]): 
+                self.dw_algorithm.setOCAL(self.dw_stats.ocal_list[-1])
         
         # create new measurement object
         self.dw_stats.createNewMeasurement()
@@ -49,14 +58,13 @@ class DWModel:
         # get statistics
 
         stats_dict=self.dw_algorithm.get_stats_dict()
-        
-        if stats_dict['OCAL']!=0:
-            if (self.dw_stats.ocal_list==[]):
-                self.dw_stats.addOcal(stats_dict['OCAL'])
-            elif(self.dw_stats.ocal_list[-1]!=stats_dict['OCAL']):
-                self.dw_stats.addOcal(stats_dict['OCAL'])
-                
 
+              
+        if self.mode == 1 and 'OCAL' in stats_dict and stats_dict['OCAL'] != 0:
+            if not self.dw_stats.ocal_list:
+                self.dw_stats.addOcal(stats_dict['OCAL'])
+            elif self.dw_stats.ocal_list[-1] != stats_dict['OCAL']:
+                self.dw_stats.addOcal(stats_dict['OCAL'])
         
         # do statistics if needed?
         

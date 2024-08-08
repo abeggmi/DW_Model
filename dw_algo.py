@@ -88,7 +88,7 @@ class DW_Algorithm:
         
         self.condition_dict = {'ASA': 0, 'AON': 0, 'ASL': 0, 'ASM': 0, 'AST': 0, 'ASF': 0, 'IMO': 0, 'POL': 0, 'AUA':0, 'TUR':0, 'GCI':0, 'GFR':0, 'ASQ':0, 'PT1':0, 'PT2':0, 'PI1':0, 'PI2':0, 'PV1':0, 'PV2':0}
         self.threshold = {'HFUL': 85, 'TSUL':35, 'TSUH':80, 'USLP':0.001, 'TAVE': 0.025, 'TRAN': 5}
-        self.stats_dict = {'OCAL': 0}
+        self.stats_dict = {}
 
 
     def run(self, voltage_data=None, current_data=None, orb_voltage_data=None, orb_switch_data=None, orb_tacho_data=None):
@@ -160,8 +160,6 @@ class DW_Algorithm:
         self.turbulence(voltage_buffer, current_buffer, condition_dict)
         self.arc_off(voltage_buffer, condition_dict)
         self.pulsing(voltage_buffer, current_buffer, condition_dict)
-        self.tacho_selfcalibration(orb_tacho_buffer, orb_switch_buffer)
-        self.orb_localisation(orb_tacho_buffer, orb_switch_buffer)       
 
 
     def update_metrics(self, voltage_data, current_data,orb_tacho_data, orb_switch_data, orb_voltage_data):       
@@ -186,10 +184,8 @@ class DW_Algorithm:
         self.minVoltageValue.append(np.min(voltage_chunk))
         
         if self.condition_dict['ASA'] == 1:              # Append the current index to ArcAttemptTrack when ASA is set to 1
-            self.ArcAttemptTrack.append(1)  
-            
-        integral = np.trapz(orb_tacho_data[np.abs(orb_tacho_data) > 0.1])
-        self.tacho_integral.append(integral)
+            self.ArcAttemptTrack.append(1)              
+
         
         
 
@@ -489,42 +485,7 @@ class DW_Algorithm:
 
 #####################################################
 ################## ORBITAL WELDING ##################
-    def tacho_selfcalibration(self, tacho_data, switch_data, switch_threshold=0.5):         
-        
-        # Create binary switch value
-        switch_values = np.where(np.abs(switch_data) <= switch_threshold, 0, 1)
-        self.tacho_switch.extend(switch_values)
 
-   # Track switch off events
-        if len(self.tacho_switch) > 1: 
-               
-            if self.tacho_switch[-1] == 0 and self.switch_flag == 1:   #Switch is off but was on so far
-                self.switch_flag = 0
-                self.switch_off_index.append(self.chunks_processed - 1)
-                # Calculate the sum of integrals between 1. and 2. switch off events
-                if len(self.switch_off_index) == 2:
-                    print("2x switch off")
-                    start_index = self.switch_off_index[-2]
-                    end_index = self.switch_off_index[-1]
-                    summed_integrals = np.sum(self.tacho_integral[start_index:end_index])
-                    self.stats_dict['OCAL'] = 360/summed_integrals
-    
-            if len(self.tacho_switch) > 1 and self.tacho_switch[-1] == 1 and self.switch_flag == 0:   #Switch in on but was off
-                self.switch_flag = 1
-
-        
-    def orb_localisation(self, tacho_data, switch_data, switch_threshold=0.5):   
-        ## Estimation for localisation if no calibration value avaiable
-        if np.abs(np.mean(tacho_data)) > 0.01 and self.switch_flag == 1 and self.estimationFlag == 0:
-            self.estimationChunk.append(self.chunks_processed - 1)
-        elif np.abs(np.mean(tacho_data)) > 0.01 and self.switch_flag == 0 and self.estimationFlag == 0:
-            self.estimationFlag = 1
-            self.estimateLoc = 6.0/(np.sum(self.tacho_integral[self.estimationChunk[0]:self.estimationChunk[-1]]))   
- 
-        if self.stats_dict['OCAL'] == 0:
-            self.orbLoc.append(np.abs(np.sum(self.tacho_integral[:self.chunks_processed])*np.array(self.estimateLoc))) 
-        else:
-            self.orbLoc.append(np.abs(np.sum(self.tacho_integral[:self.chunks_processed])*np.array(self.stats_dict['OCAL'])))
             
     def reset(self):
         self.voltage_buffer = deque(maxlen=self.buffer_size)
@@ -609,7 +570,82 @@ class DW_Algorithm:
         
         self.condition_dict = {'ASA': 0, 'AON': 0, 'ASL': 0, 'ASM': 0, 'AST': 0, 'ASF': 0, 'IMO': 0, 'POL': 0, 'AUA':0, 'TUR':0, 'GCI':0, 'GFR':0, 'ASQ':0, 'PT1':0, 'PT2':0, 'PI1':0, 'PI2':0, 'PV1':0, 'PV2':0}
         self.threshold = {'HFUL': 85, 'TSUL':35, 'TSUH':80, 'USLP':0.001, 'TAVE': 0.025, 'TRAN': 5}
-        self.stats_dict = {'OCAL': 0}
+        self.stats_dict = {}
+
+            
+    def reset(self):
+        self.voltage_buffer = deque(maxlen=self.buffer_size)
+        self.current_buffer = deque(maxlen=self.buffer_size)        
+        self.orb_voltage_buffer = deque(maxlen=self.buffer_size)
+        self.orb_switch_buffer = deque(maxlen=10)  # Adjusted for different sampling rate
+        self.orb_tacho_buffer = deque(maxlen=10)  # Adjusted for different sampling rate
+
+        #Global Metrics
+        self.meanVoltage = []
+        self.meanVoltageAbs = []
+        self.meanCurrent = []
+        self.meanCurrentAbs = []
+        self.VoltageDownsaple = None
+        self.CurrentDownsaple = None
+        self.chunks_processed = 0
+        self.ArcAttemptTrack = []
+        self.VoltageStd = []
+        self.maxVoltageValue = []
+        self.minVoltageValue = []
+        
+        #Arc On
+        self.ArcOnCriteria = []        
+        #Arc Start Failure
+        self.ArcStartMon = []              
+        #Arc Start 
+        self.ASA_Criteria = []  
+        self.ASATime = 0
+        #Arc Start Time        
+        self.StartTime = 0        
+        self.HFStartDetect = 0        
+        #Arc Stable      
+        self.Slope_Criteria = []
+        #ACDC
+        self.CurrentSign = []           
+        #Turbulence
+        self.MeanArray = []
+        self.RangeArray = []
+        self.all_rolling_means = []
+        self.turbulence_times = []
+        #Gas Flow Rate
+        self.GasFlowCriteria = []
+        
+        #Arc Quality
+        self.peak_detected = False
+        self.voltage_below_35_time = None
+        self.rate_of_change_calculated = False
+        self.voltage_data_accumulated = np.array([], dtype=float)
+        self.samples_needed_for_roc = 2000        
+        self.state = "listening_ignition"
+        self.ind_asq = 0
+        
+        # Pulsing
+        self.chunks_processed = 0
+        self.mean_current = None
+        self.PulsingZeroCrossing = []
+        self.CurrentMeanArray = []        
+        self.PulsCurrentBuffer = []        
+        self.PulsOvershootMax = []
+        self.PulsOvershootMin = []
+        self.PulsUndershootMax = []
+        self.PulsUndershootMin = []       
+        self.PulsCrossingUpwards = []
+        self.PulsCrossingDownwards = []
+        self.hasProcessedVoltages = False
+        self.PulsCrossingUpwardsVoltage = []
+        self.PulsCrossingDownwardsVoltage = []
+        
+        
+
+        
+        self.condition_dict = {'ASA': 0, 'AON': 0, 'ASL': 0, 'ASM': 0, 'AST': 0, 'ASF': 0, 'IMO': 0, 'POL': 0, 'AUA':0, 'TUR':0, 'GCI':0, 'GFR':0, 'ASQ':0, 'PT1':0, 'PT2':0, 'PI1':0, 'PI2':0, 'PV1':0, 'PV2':0}
+        self.threshold = {'HFUL': 85, 'TSUL':35, 'TSUH':80, 'USLP':0.001, 'TAVE': 0.025, 'TRAN': 5}
+
 
         
         
