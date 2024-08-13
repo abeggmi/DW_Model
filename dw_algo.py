@@ -8,10 +8,9 @@ class DW_Algorithm:
         self.buffer_size = buffer_size
         self.voltage_buffer = deque(maxlen=buffer_size)
         self.current_buffer = deque(maxlen=buffer_size)        
-        self.toothrack_buffer = deque(maxlen=10)
-        self.orb_voltage_buffer = deque(maxlen=10)
-        self.orb_switch_buffer = deque(maxlen=10)
-        self.orb_tacho_buffer = deque(maxlen=10)
+        self.orb_voltage_buffer = deque(maxlen=buffer_size)
+        self.orb_switch_buffer = deque(maxlen=10)  # Adjusted for different sampling rate
+        self.orb_tacho_buffer = deque(maxlen=10)  # Adjusted for different sampling rate
 
         #Global Metrics
         self.meanVoltage = []
@@ -92,7 +91,7 @@ class DW_Algorithm:
         self.stats_dict = {}
 
 
-    def run(self, voltage_data=None, current_data=None, toothrack_buffer=None, orb_voltage_data=None, orb_switch_data=None, orb_tacho_data=None):
+    def run(self, voltage_data=None, current_data=None, orb_voltage_data=None, orb_switch_data=None, orb_tacho_data=None):
       
         for v, i in zip(voltage_data, current_data):
             self.voltage_buffer.append(v)
@@ -108,9 +107,6 @@ class DW_Algorithm:
                 self.orb_tacho_buffer.append(ot)
             self.tacho_selfcalibration(self.orb_tacho_buffer, self.orb_switch_buffer)
             self.orb_localisation(self.orb_tacho_buffer, self.orb_switch_buffer)
-
-        for qs in zip(toothrack_buffer):
-            self.toothrack_buffer.append(qs)
         
         self.time_ticker()
         self.check_conditions()
@@ -141,14 +137,13 @@ class DW_Algorithm:
     def check_conditions(self):
         voltage_buffer = np.array(self.voltage_buffer)
         current_buffer = np.array(self.current_buffer)
-        toothrack_buffer = np.array(self.toothrack_buffer)
         orb_voltage_buffer = np.array(self.orb_voltage_buffer)
         orb_tacho_buffer = np.array(self.orb_tacho_buffer)
         orb_switch_buffer = np.array(self.orb_switch_buffer)
-        self.call_conditions(voltage_buffer, current_buffer, toothrack_buffer, orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer, self.condition_dict)
+        self.call_conditions(voltage_buffer, current_buffer, orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer, self.condition_dict)
 
 
-    def call_conditions(self, voltage_buffer, current_buffer, toothrack_buffer, orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer, condition_dict):
+    def call_conditions(self, voltage_buffer, current_buffer, orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer, condition_dict):
         """Check conditions."""
         # self.time_ticker()
         self.update_metrics(voltage_buffer, current_buffer,orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer)  
@@ -164,8 +159,7 @@ class DW_Algorithm:
         self.arc_start_quality(voltage_buffer, condition_dict)
         self.turbulence(voltage_buffer, current_buffer, condition_dict)
         self.arc_off(voltage_buffer, condition_dict)
-        self.pulsing(voltage_buffer, current_buffer, condition_dict)        
-       # self.position(toothrack_buffer)
+        self.pulsing(voltage_buffer, current_buffer, condition_dict)
 
 
     def update_metrics(self, voltage_data, current_data,orb_tacho_data, orb_switch_data, orb_voltage_data):       
@@ -193,71 +187,7 @@ class DW_Algorithm:
             self.ArcAttemptTrack.append(1)              
 
         
-    def position(self, toothrack_buffer):         
-        toothrack_buffer = np.array(toothrack_buffer)
         
-        if self.condition_dict['AON'] == 1:
-            self.init_pos_buffer = np.append(self.init_pos_buffer, toothrack_buffer)  # Append new data to init_pos_buffer                
-            
-            # First phase: Collect data for 5 seconds, calculate the perid time and use 4 periods to calculate the mean value of the sinusoidal signal
-            if self.chunks_processed >= 2500 and self.positionFlag == 0:
-                init_pos_buffer = np.array(self.init_pos_buffer)
-                init_pos_buffer = init_pos_buffer.flatten()
-                N = len(init_pos_buffer)
-                T = 0.0025  # 1/(Values per seconds)
-                init_pos_detrend = detrend(init_pos_buffer)
-    
-                # Perform FFT on the detrended data
-                yf_detrended = fft(init_pos_detrend)
-                xf_detrended = fftfreq(N, T)[:N//2]
-    
-                # Find the peak frequency in the detrended signal
-                idx_peak_detrended = np.argmax(np.abs(yf_detrended[:N//2]))
-                dominant_freq_detrended = np.abs(xf_detrended[idx_peak_detrended])
-    
-                # Calculate the period of the detrended signal
-                self.period_time_detrended = 1 / dominant_freq_detrended if dominant_freq_detrended != 0 else None
-    
-                
-                # Calculate the number of samples per period
-                samples_per_period = int(self.period_time_detrended / T)
-                
-                # Create a subset of toothrack_buffer with exactly 4 full periods
-                num_samples = 4 * samples_per_period
-                if len(self.init_pos_buffer) >= num_samples:
-                    subset_toothrack_buffer = self.init_pos_buffer[-num_samples:]
-                    
-                    # Calculate the mean value of this subset
-                    self.mean_dist_value = np.mean(subset_toothrack_buffer)  
-                    mean_crossings = np.where(np.diff(np.signbit(self.init_pos_buffer - self.mean_dist_value)))   
-                    initial_distance = len(mean_crossings[0]) * 1.25  # 1.25 mm per crossing
-                    self.Distance.append(initial_distance)
-                    self.positionFlag = 1  
-                else:
-                    print("Error in processing position signal. Initial buffer time too short to calculate mean of the signal")
-    
-            # Second phase: When self.mean_dist_value is not 0 and positionFlag is 1
-            elif self.mean_dist_value != 0 and self.positionFlag == 1:
-                # Accumulate more data points before checking for crossings
-                accumulated_data = np.append(self.init_pos_buffer[-20:], toothrack_buffer)
-                mean_crossings = np.where(np.diff(np.signbit(accumulated_data - self.mean_dist_value)))[0]  
-
-                minTresholdDistance = int((self.period_time_detrended / 4) / 0.025)       # Calculate the minimum distance between crossing (in chunks)
-                
-                if len(mean_crossings) > 0:   #Avoid that fluctuations are counted as crossings
-                    if all(value == self.Distance[-1] for value in self.Distance[-minTresholdDistance:]): # Check if there's a non-zero entry in the last minTresholdDistance entries                              
-                        new_distance = self.Distance[-1] + 1.25  # Valid crossing detected, add 1.25 to the last value
-                        self.Distance.append(new_distance)
-                    else:                        
-                        self.Distance.append(self.Distance[-1]) # No valid crossing detected, append the last value again
-                else:                    
-                    self.Distance.append(self.Distance[-1]) # No crossing detected, append the last value again
-        
-            print( self.Distance[-1])
-
-        if self.mean_dist_value == 0:
-            self.Distance.append(0)
-    
 
     def arc_start_attempt(self, voltage_buffer, condition_dict):
         if condition_dict['ASA'] == 0 and condition_dict['AON'] == 0:
@@ -715,8 +645,3 @@ class DW_Algorithm:
         
         self.condition_dict = {'ASA': 0, 'AON': 0, 'ASL': 0, 'ASM': 0, 'AST': 0, 'ASF': 0, 'IMO': 0, 'POL': 0, 'AUA':0, 'TUR':0, 'GCI':0, 'GFR':0, 'ASQ':0, 'PT1':0, 'PT2':0, 'PI1':0, 'PI2':0, 'PV1':0, 'PV2':0}
         self.threshold = {'HFUL': 85, 'TSUL':35, 'TSUH':80, 'USLP':0.001, 'TAVE': 0.025, 'TRAN': 5}
-
-
-        
-        
-        
