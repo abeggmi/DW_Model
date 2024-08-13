@@ -631,7 +631,8 @@ class DW_Algorithm_orb:
                     start_index = self.switch_off_index[-2]
                     end_index = self.switch_off_index[-1]
                     summed_integrals = np.sum(self.tacho_integral[start_index:end_index])
-                    self.stats_dict['OCAL'] = 360/summed_integrals
+                    if summed_integrals > 0: 
+                        self.stats_dict['OCAL'] = 360/summed_integrals
     
             if len(self.tacho_switch) > 1 and self.tacho_switch[-1] == 1 and self.switch_flag == 0:   #Switch in on but was off
                 self.switch_flag = 1
