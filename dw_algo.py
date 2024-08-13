@@ -165,7 +165,7 @@ class DW_Algorithm:
         self.turbulence(voltage_buffer, current_buffer, condition_dict)
         self.arc_off(voltage_buffer, condition_dict)
         self.pulsing(voltage_buffer, current_buffer, condition_dict)        
-        self.position(toothrack_buffer)
+       # self.position(toothrack_buffer)
 
 
     def update_metrics(self, voltage_data, current_data,orb_tacho_data, orb_switch_data, orb_voltage_data):       
