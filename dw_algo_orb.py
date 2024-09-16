@@ -420,7 +420,7 @@ class DW_Algorithm_orb:
         mean_slope = np.mean(self.Slope_Criteria[-30:])      
         self.all_rolling_means.append(mean_slope)
     
-        if self.meanVoltage[-1] > 3 and mean_slope < self.threshold['TAVE'] and self.condition_dict['ASA'] == 1 and self.condition_dict['AON'] == 1 and self.condition_dict['ASL'] == 0:
+        if self.meanVoltage[-1] > 3 and mean_slope < self.threshold['USLP'] and self.condition_dict['ASA'] == 1 and self.condition_dict['AON'] == 1 and self.condition_dict['ASL'] == 0:
             condition_dict['ASL'] = 1 
           
 
