@@ -165,8 +165,8 @@ class DW_Algorithm_orb:
         stage_conditions = {
             "Preflow": ["arc_start_quality", "arc_start_attempt"],
             "Arc Start": ["arc_start_quality", "arc_on","tacho_selfcalibration", "orb_localisation"],
-            "Rotor delay": ["arc_start_quality", "arc_stable", "tacho_selfcalibration", "orb_localisation","acdc", "polarity", "arc_start_failure"],
-            "Sectors": ["acdc","arc_stable", "arc_voltage", "turbulence", "polarity", "acdc", "pulsing", "arc_start_failure", "gas_coverage", "gas_flow_ratc", "tacho_selfcalibration", "orb_localisation"],
+            "Rotor delay": ["arc_start_quality","arc_on", "arc_stable", "tacho_selfcalibration", "orb_localisation","acdc", "polarity", "arc_start_failure"],
+            "Sectors": ["acdc","arc_on","arc_stable", "arc_voltage", "turbulence", "polarity", "acdc", "pulsing", "arc_start_failure", "gas_coverage", "gas_flow_ratc", "tacho_selfcalibration", "orb_localisation"],
             "Downslope": ["arc_off", "tacho_selfcalibration", "orb_localisation"],
             "Post Flow": ["arc_off", "tacho_selfcalibration", "orb_localisation"]
         }
@@ -232,18 +232,22 @@ class DW_Algorithm_orb:
                     enable_conditions(stage_conditions[self.current_stage])
             
         # Rotor Delay / Sectors
-        elif self.current_stage == "Rotor delay" and self.meanTachoAbs[-1] > 0.01:
-            RotorDelayTime = (self.chunks_processed*1000 - self.voltage_below_35_time)*0.000025
-            print('Rotor Delay: ', RotorDelayTime )# 
-            self.current_stage = "Sectors"
-            condition_dict['SEQ'] = self.current_stage
+        elif self.current_stage == "Rotor delay":
             enable_conditions(stage_conditions[self.current_stage])
+            if self.meanTachoAbs[-1] > 0.01:
+                RotorDelayTime = (self.chunks_processed*1000 - self.voltage_below_35_time)*0.000025
+                print('Rotor Delay: ', RotorDelayTime )# 
+                self.current_stage = "Sectors"
+                condition_dict['SEQ'] = self.current_stage
+                enable_conditions(stage_conditions[self.current_stage])
             
         # Sectors / Downslope
-        elif self.current_stage == "Sectors" and self.slopes and self.slopes[-1] < -0.02:
-            self.current_stage = "Downslope"            
-            self.StartDownslope = self.chunks_processed 
-            condition_dict['SEQ'] = self.current_stage
+        elif self.current_stage == "Sectors":
+            enable_conditions(stage_conditions[self.current_stage])
+            if self.slopes and self.slopes[-1] < -0.02:
+                self.current_stage = "Downslope"            
+                self.StartDownslope = self.chunks_processed 
+                condition_dict['SEQ'] = self.current_stage
 
 
         # Downslope / Post Flow
@@ -254,7 +258,7 @@ class DW_Algorithm_orb:
             condition_dict['SEQ'] = self.current_stage
        
         # Upslope parallel sequence
-        elif self.slopes and self.slopes[-1] < 0.01 and self.UpslopeTime == 0:
+        if self.slopes and self.slopes[-1] < 0.01 and self.UpslopeTime == 0:
             self.UpslopeTime = (self.chunks_processed*1000 - self.voltage_below_35_time)*0.000025
             print('Upslope Time: ', self.UpslopeTime)
             enable_conditions(stage_conditions[self.current_stage])
@@ -416,7 +420,7 @@ class DW_Algorithm_orb:
         mean_slope = np.mean(self.Slope_Criteria[-30:])      
         self.all_rolling_means.append(mean_slope)
     
-        if self.meanVoltage[-1] > 3 and mean_slope < self.threshold['TSUH'] and self.condition_dict['ASA'] == 1 and self.condition_dict['AON'] == 1 and self.condition_dict['ASL'] == 0:
+        if self.meanVoltage[-1] > 3 and mean_slope < self.threshold['USLP'] and self.condition_dict['ASA'] == 1 and self.condition_dict['AON'] == 1 and self.condition_dict['ASL'] == 0:
             condition_dict['ASL'] = 1 
           
 
@@ -672,6 +676,13 @@ class DW_Algorithm_orb:
         self.VoltageStd = []
         self.maxVoltageValue = []
         self.minVoltageValue = []
+        self.slopes = []
+        
+        # Sequencing
+        self.ArcStartTime = 0
+        self.UpslopeTime = 0
+        self.StartDownslope = 0
+        self.DownslopeTime = 0
         
         #Arc On
         self.ArcOnCriteria = []        
