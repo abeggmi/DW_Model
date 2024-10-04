@@ -658,6 +658,7 @@ class DW_Algorithm_orb:
         self.orb_switch_buffer = deque(maxlen=10)  # Adjusted for different sampling rate
         self.orb_tacho_buffer = deque(maxlen=10)  # Adjusted for different sampling rate
         self.current_stage = "Preflow"
+        self.UpslopeTime = 0
 
         #Global Metrics
         self.meanVoltage = []
