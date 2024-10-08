@@ -243,21 +243,22 @@ class DW_Algorithm_orb:
         elif self.current_stage == "Sectors":
             enable_conditions(stage_conditions[self.current_stage])
             # Check if the slopes list has values and if the latest slope meets the condition
-            if self.slopes and self.slopes[-1] < -0.03:
+            if len(self.slopes) >= 5 and all(slope < -0.03 for slope in self.slopes[-5:]):
+                # Set StartDownslope if the condition is met
                 self.current_stage = "Downslope"
-                self.StartDownslope = self.chunks_processed-(self.regression_window // 2)
-                condition_dict['SEQ'] = self.current_stage
+                self.StartDownslope = self.chunks_processed-5-(self.regression_window // 2)
+
 
 
         # Downslope / Post Flow
         elif self.current_stage == "Downslope" and self.meanCurrentAbs[-1] < 0.1:
             self.DownslopeTime = (self.chunks_processed - self.StartDownslope)*0.025
-            print('Downslope Time: ', self.DownslopeTime)           
+            print('Downslope Time: ', self.DownslopeTime) 
             self.current_stage = "Post Flow"
             condition_dict['SEQ'] = self.current_stage
        
         # Upslope parallel sequence
-        if self.slopes and self.slopes[-1] < 0.01 and self.UpslopeTime == 0:
+        if self.slopes and np.abs(self.slopes[-1]) < 0.005 and self.UpslopeTime == 0:
             if self.voltage_below_35_time is not None:
                 self.UpslopeTime = (self.chunks_processed*1000 - self.voltage_below_35_time)*0.000025
                 print('Upslope Time: ', self.UpslopeTime)
