@@ -36,7 +36,7 @@ class DW_Stats:
     def reset(self):
         self.nr_of_measurements = 0
         self.measurement = []
-        self.ocal_list = []
+        #self.ocal_list = []
         
     def addOcal(self,ocal):
         self.ocal_list.append(ocal)

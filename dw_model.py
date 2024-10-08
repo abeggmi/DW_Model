@@ -9,13 +9,13 @@ class DWModel:
     def __init__(self, config):
         self.mode = 1        # 0: normal, 1: orbital
         self.config = config
+        self.dw_stats = DW_Stats()
                 
         if self.mode == 0:      # Select the algorithm based on the mode at initialization
             self.dw_algorithm = DW_Algorithm()
         elif self.mode == 1:
-            self.dw_algorithm = DW_Algorithm_orb()
+            self.dw_algorithm = DW_Algorithm_orb(self.dw_stats)
 
-        self.dw_stats = DW_Stats()         # DW_Stats contains a list of DW_Measurement objects
         
     def reset(self):
         self.dw_algorithm.reset()
@@ -27,7 +27,7 @@ class DWModel:
             self.dw_algorithm = DW_Algorithm()  
         else:
             print("set mode: orbital")
-            self.dw_algorithm = DW_Algorithm_orb()  
+            self.dw_algorithm = DW_Algorithm_orb(self.dw_stats)
         
         self.mode = mode
         

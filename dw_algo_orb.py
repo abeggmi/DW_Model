@@ -1,10 +1,11 @@
 from collections import deque
 import numpy as np
 import bisect
+from DW_Model.dw_stats import DW_Stats 
 
 
 class DW_Algorithm_orb:
-    def __init__(self, buffer_size=1000):
+    def __init__(self, dw_stats, buffer_size=1000):
         self.buffer_size = buffer_size
         self.voltage_buffer = deque(maxlen=buffer_size)
         self.current_buffer = deque(maxlen=buffer_size)        
@@ -99,8 +100,13 @@ class DW_Algorithm_orb:
         
         self.condition_dict = {'ASA': 0, 'AON': 0, 'ASL': 0, 'ASM': 0, 'AST': 0, 'ASF': 0, 'IMO': 0, 'POL': 0, 'AUA':0, 'TUR':0, 'GCI':0, 'GFR':0, 'ASQ':0, 'PT1':0, 'PT2':0, 'PI1':0, 'PI2':0, 'PV1':0, 'PV2':0, 'SEQ':0}
         self.threshold = {'HFUL': 85, 'TSUL':35, 'TSUH':80, 'USLP':0.001, 'TAVE': 0.025, 'TRAN': 5}
-        self.stats_dict = {'OCAL': 0}
+        #self.stats_dict = {'OCAL': 0}
 
+        self.dw_stats = dw_stats
+        if not self.dw_stats.ocal_list or self.dw_stats.ocal_list[-1] == 0:
+            self.stats_dict = {'OCAL': 0}
+        else:
+            self.stats_dict = {'OCAL': self.dw_stats.ocal_list[-1]}
 
 
     def run(self, voltage_data=None, current_data=None, orb_voltage_data=None, orb_switch_data=None, orb_tacho_data=None):
@@ -131,14 +137,16 @@ class DW_Algorithm_orb:
         else:
             return 0
 
-    
+    # Sets the ocal value inside self.stats_dict
     def setOcal(self, ocal):
         self.stats_dict['OCAL'] = ocal
-        print("set ocal value:",ocal)
+        #print("set ocal value:",ocal)
     
+    # Returns the entire stats_dict
     def get_stats_dict(self):
         return self.stats_dict
     
+    # Overwrites entire stats_dict with a new dictionary
     def set_stats_dict(self,stats_dict):
         self.stats_dict=stats_dict
 
@@ -269,7 +277,7 @@ class DW_Algorithm_orb:
     def update_metrics(self, voltage_data, current_data,orb_tacho_data, orb_switch_data, orb_voltage_data):       
         voltage_chunk = voltage_data[-1000:]#[::10]
         current_chunk = current_data[-1000:]#[::10]
-        
+        print(self.orbLoc[-1])
         # Calculate metrics for voltage
         self.meanVoltage.append(np.mean(voltage_chunk))
         self.meanVoltageAbs.append(np.mean(np.abs(voltage_chunk)))
@@ -629,12 +637,12 @@ class DW_Algorithm_orb:
                 self.switch_off_index.append(self.chunks_processed - 1)
                 # Calculate the sum of integrals between 1. and 2. switch off events
                 if len(self.switch_off_index) == 2:
-                    print("2x switch off")
                     start_index = self.switch_off_index[-2]
                     end_index = self.switch_off_index[-1]
                     summed_integrals = np.sum(self.tacho_integral[start_index:end_index])
                     if summed_integrals > 0: 
                         self.stats_dict['OCAL'] = 360/summed_integrals
+                        self.setOcal(self.stats_dict['OCAL'])
     
             if len(self.tacho_switch) > 1 and self.tacho_switch[-1] == 1 and self.switch_flag == 0:   #Switch in on but was off
                 self.switch_flag = 1
@@ -652,6 +660,8 @@ class DW_Algorithm_orb:
             self.orbLoc.append(np.abs(np.sum(self.tacho_integral[:self.chunks_processed])*np.array(self.estimateLoc))) 
         else:
             self.orbLoc.append(np.abs(np.sum(self.tacho_integral[:self.chunks_processed])*np.array(self.stats_dict['OCAL'])))
+
+        
             
     def reset(self):
         self.voltage_buffer = deque(maxlen=self.buffer_size)
@@ -749,7 +759,7 @@ class DW_Algorithm_orb:
         
         self.condition_dict = {'ASA': 0, 'AON': 0, 'ASL': 0, 'ASM': 0, 'AST': 0, 'ASF': 0, 'IMO': 0, 'POL': 0, 'AUA':0, 'TUR':0, 'GCI':0, 'GFR':0, 'ASQ':0, 'PT1':0, 'PT2':0, 'PI1':0, 'PI2':0, 'PV1':0, 'PV2':0, 'SEQ':0}
         self.threshold = {'HFUL': 85, 'TSUL':35, 'TSUH':80, 'USLP':0.001, 'TAVE': 0.025, 'TRAN': 5}
-        self.stats_dict = {'OCAL': 0}
+        #self.stats_dict = {'OCAL': 0}
 
 
         
