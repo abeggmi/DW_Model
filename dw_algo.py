@@ -27,8 +27,6 @@ class DW_Algorithm:
         
         #Arc On
         self.ArcOnCriteria = []        
-        #Arc Start Failure
-        self.ArcStartMon = []              
         #Arc Start 
         self.ASA_Criteria = []  
         self.ASATime = 0
@@ -304,7 +302,6 @@ class DW_Algorithm:
             
     
     def arc_start_failure(self):
-        self.ArcStartMon.append(self.meanVoltageAbs[-1] < 0.5)  # Add True/False to ArcStartMon   
         
         if self.condition_dict['ASM'] == 1:
             if sum(self.ArcAttemptTrack) == 120 and not self.condition_dict['AON']:    # HF (120 = 3 seconds)
@@ -509,8 +506,6 @@ class DW_Algorithm:
         
         #Arc On
         self.ArcOnCriteria = []        
-        #Arc Start Failure
-        self.ArcStartMon = []              
         #Arc Start 
         self.ASA_Criteria = []  
         self.ASATime = 0
@@ -595,8 +590,6 @@ class DW_Algorithm:
         
         #Arc On
         self.ArcOnCriteria = []        
-        #Arc Start Failure
-        self.ArcStartMon = []              
         #Arc Start 
         self.ASA_Criteria = []  
         self.ASATime = 0

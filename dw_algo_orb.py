@@ -29,6 +29,7 @@ class DW_Algorithm_orb:
         self.slope_times = []
         self.regression_window = 50
         self.meanTachoAbs = []
+        self.valid_mean_current = []
                 
         # Sequencing
         self.ArcStartTime = 0
@@ -38,8 +39,7 @@ class DW_Algorithm_orb:
 
         #Arc On
         self.ArcOnCriteria = []        
-        #Arc Start Failure
-        self.ArcStartMon = []              
+                
         #Arc Start 
         self.ASA_Criteria = []  
         self.ASATime = 0
@@ -101,7 +101,6 @@ class DW_Algorithm_orb:
         self.threshold = {'HFUL': 85, 'TSUL':35, 'TSUH':80, 'USLP':0.001, 'TAVE': 0.025, 'TRAN': 5}
         self.stats_dict = {'OCAL': 0}
 
-        print("init finisehd")
 
 
     def run(self, voltage_data=None, current_data=None, orb_voltage_data=None, orb_switch_data=None, orb_tacho_data=None):
@@ -156,7 +155,7 @@ class DW_Algorithm_orb:
         orb_switch_buffer = np.array(self.orb_switch_buffer)
         self.update_metrics(voltage_buffer, current_buffer,orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer)
         self.sequences(voltage_buffer, current_buffer, orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer, self.condition_dict)
-
+    
 
     def sequences(self, voltage_buffer, current_buffer, orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer, condition_dict):
         stages = ["Preflow", "Arc Start", "Upslope", "Rotor delay", "Sectors", "Downslope", "Post Flow"]
@@ -218,7 +217,6 @@ class DW_Algorithm_orb:
         elif self.current_stage == "Preflow" and self.condition_dict.get("ASA") == 1:
             self.current_stage = "Arc Start"
             condition_dict['SEQ'] = self.current_stage
-            print('Arc Start')
             enable_conditions(stage_conditions[self.current_stage])
        
         # Arc Start / Rotor Delay
@@ -244,14 +242,15 @@ class DW_Algorithm_orb:
         # Sectors / Downslope
         elif self.current_stage == "Sectors":
             enable_conditions(stage_conditions[self.current_stage])
-            if self.slopes and self.slopes[-1] < -0.02:
-                self.current_stage = "Downslope"            
-                self.StartDownslope = self.chunks_processed 
+            # Check if the slopes list has values and if the latest slope meets the condition
+            if self.slopes and self.slopes[-1] < -0.03:
+                self.current_stage = "Downslope"
+                self.StartDownslope = self.chunks_processed-(self.regression_window // 2)
                 condition_dict['SEQ'] = self.current_stage
 
 
         # Downslope / Post Flow
-        elif self.current_stage == "Downslope" and self.meanCurrentAbs[-1] < 0.1:            
+        elif self.current_stage == "Downslope" and self.meanCurrentAbs[-1] < 0.1:
             self.DownslopeTime = (self.chunks_processed - self.StartDownslope)*0.025
             print('Downslope Time: ', self.DownslopeTime)           
             self.current_stage = "Post Flow"
@@ -259,9 +258,10 @@ class DW_Algorithm_orb:
        
         # Upslope parallel sequence
         if self.slopes and self.slopes[-1] < 0.01 and self.UpslopeTime == 0:
-            self.UpslopeTime = (self.chunks_processed*1000 - self.voltage_below_35_time)*0.000025
-            print('Upslope Time: ', self.UpslopeTime)
-            enable_conditions(stage_conditions[self.current_stage])
+            if self.voltage_below_35_time is not None:
+                self.UpslopeTime = (self.chunks_processed*1000 - self.voltage_below_35_time)*0.000025
+                print('Upslope Time: ', self.UpslopeTime)
+                enable_conditions(stage_conditions[self.current_stage])
        
 
 
@@ -294,15 +294,13 @@ class DW_Algorithm_orb:
         integral = np.trapz(orb_tacho_data[np.abs(orb_tacho_data) > 0.1])
         self.tacho_integral.append(integral)
         
-        # Perform linear regression if enough new values have been added
-        if self.state == "collecting_data" or "calculation_done" and self.voltage_below_35_time is not None:
-            # if len(self.meanCurrent) >= self.regression_window and self.chunks_processed > (self.voltage_below_35_time // 1000):
-            if len(self.meanCurrent) >= self.regression_window and self.chunks_processed > (self.voltage_below_35_time // 1000)+self.regression_window:
-                self.calculate_slope()
-                # self.all_rolling_means.append(self.meanCurrent[-1])
+        if self.voltage_below_35_time is not None and (self.chunks_processed-(self.voltage_below_35_time//1000))>150:        
+            #If ignition was detected and we are 150 chunks away from it, start calculating the slope
+            self.calculate_slope(self.meanCurrent)   
+                 
     
-    def calculate_slope(self):
-        # Use the most recent regression_window values for linear regression
+    def calculate_slope(self, valid_current):
+        # Use the most recent values for linear regression
         y = np.array(self.meanCurrent[-self.regression_window:])
         x = np.arange(len(self.meanCurrent) - self.regression_window, len(self.meanCurrent))
         
@@ -318,7 +316,7 @@ class DW_Algorithm_orb:
         
         slope = (n * sum_xy - sum_x * sum_y) / (n * sum_xx - sum_x**2)
         self.slopes.append(slope)
-        self.all_rolling_means.append(slope)
+        
 
     def arc_start_attempt(self, voltage_buffer, condition_dict):
         if condition_dict['ASA'] == 0 and condition_dict['AON'] == 0:
@@ -408,8 +406,8 @@ class DW_Algorithm_orb:
             if self.voltage_data_accumulated.size >= self.samples_needed_for_roc:
                 # Calculate RoC for the accumulated data
                 roc_values = np.abs(np.diff(self.voltage_data_accumulated[:self.samples_needed_for_roc]))
-                mean_roc = roc_values.mean()
-                condition_dict['ASQ'] = np.around(mean_roc, decimals=4)
+                mean_roc = float(roc_values.mean())
+                condition_dict['ASQ'] = round(mean_roc, 4)                 
                 self.rate_of_change_calculated = True
 
 
@@ -420,7 +418,7 @@ class DW_Algorithm_orb:
         mean_slope = np.mean(self.Slope_Criteria[-30:])      
         self.all_rolling_means.append(mean_slope)
     
-        if self.meanVoltage[-1] > 3 and mean_slope < self.threshold['USLP'] and self.condition_dict['ASA'] == 1 and self.condition_dict['AON'] == 1 and self.condition_dict['ASL'] == 0:
+        if self.meanVoltage[-1] > 3 and mean_slope < 0.0015 and self.condition_dict['ASA'] == 1 and self.condition_dict['AON'] == 1 and self.condition_dict['ASL'] == 0:
             condition_dict['ASL'] = 1 
           
 
@@ -435,8 +433,7 @@ class DW_Algorithm_orb:
             
             
     
-    def arc_start_failure(self):
-        self.ArcStartMon.append(self.meanVoltageAbs[-1] < 0.5)  # Add True/False to ArcStartMon   
+    def arc_start_failure(self): 
         
         if self.condition_dict['ASM'] == 1:
             if sum(self.ArcAttemptTrack) == 120 and not self.condition_dict['AON']:    # HF (120 = 3 seconds)
@@ -661,10 +658,16 @@ class DW_Algorithm_orb:
         self.orb_voltage_buffer = deque(maxlen=self.buffer_size)
         self.orb_switch_buffer = deque(maxlen=10)  # Adjusted for different sampling rate
         self.orb_tacho_buffer = deque(maxlen=10)  # Adjusted for different sampling rate
+
+        #Sequencing
         self.current_stage = "Preflow"
         self.UpslopeTime = 0
+        self.ArcStartTime = 0
+        self.UpslopeTime = 0
+        self.StartDownslope = 0
+        self.DownslopeTime = 0
 
-        #Global Metrics
+             #Global Metrics
         self.meanVoltage = []
         self.meanVoltageAbs = []
         self.meanCurrent = []
@@ -685,9 +688,7 @@ class DW_Algorithm_orb:
         self.DownslopeTime = 0
         
         #Arc On
-        self.ArcOnCriteria = []        
-        #Arc Start Failure
-        self.ArcStartMon = []              
+        self.ArcOnCriteria = []          
         #Arc Start 
         self.ASA_Criteria = []  
         self.ASATime = 0
@@ -745,9 +746,10 @@ class DW_Algorithm_orb:
         # Orbital Localisation
         self.orbLoc = []
         
-        self.condition_dict = {'ASA': 0, 'AON': 0, 'ASL': 0, 'ASM': 0, 'AST': 0, 'ASF': 0, 'IMO': 0, 'POL': 0, 'AUA':0, 'TUR':0, 'GCI':0, 'GFR':0, 'ASQ':0, 'PT1':0, 'PT2':0, 'PI1':0, 'PI2':0, 'PV1':0, 'PV2':0}
+        self.condition_dict = {'ASA': 0, 'AON': 0, 'ASL': 0, 'ASM': 0, 'AST': 0, 'ASF': 0, 'IMO': 0, 'POL': 0, 'AUA':0, 'TUR':0, 'GCI':0, 'GFR':0, 'ASQ':0, 'PT1':0, 'PT2':0, 'PI1':0, 'PI2':0, 'PV1':0, 'PV2':0, 'SEQ':0}
         self.threshold = {'HFUL': 85, 'TSUL':35, 'TSUH':80, 'USLP':0.001, 'TAVE': 0.025, 'TRAN': 5}
         self.stats_dict = {'OCAL': 0}
+
 
         
         
