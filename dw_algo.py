@@ -259,6 +259,7 @@ class DW_Algorithm:
                 #print(self.chunks_processed,";", self.Loc[-1])
         if self.mean_dist_value == 0:
             self.Loc.append(0)    
+        #print(self.Loc[-1])
 
     def local_velocity(self):
         if len(self.Loc) > 2 and self.Loc[-2] != self.Loc[-1] and self.Loc[-1] != 0:
@@ -266,9 +267,10 @@ class DW_Algorithm:
             position_change = self.Loc[-1] - self.Loc[self.last_step_index]
             velocity = position_change / time_interval
             self.velocity_list.append(velocity)
-            self.last_step_index = self.chunks_processed - 1            
+            self.last_step_index = self.chunks_processed      
         else:
             self.velocity_list.append(np.nan)
+        print(self.velocity_list[-1])
 
     
     def weldhead_movement_detection(self, threshold_std=0.4, threshold_trend=2):
@@ -280,7 +282,6 @@ class DW_Algorithm:
                 self.movement_status.append(1)
             else:
                 self.movement_status.append(0)                
-            print(self.movement_status[-1], self.meanToothrack[-1])
 
 
     def arc_start_attempt(self, voltage_buffer, condition_dict):
