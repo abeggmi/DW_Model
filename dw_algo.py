@@ -81,6 +81,12 @@ class DW_Algorithm:
         self.period_time_detrended = 0
         self.positionFlagCollect = 0
         self.num_samples = None
+        self.movement_status = []
+        self.meanToothrack = []
+
+        # Velocity
+        self.last_step_index = -1
+        self.velocity_list = []
         
         self.condition_dict = {'ASA': 0, 'AON': 0, 'ASL': 0, 'ASM': 0, 'AST': 0, 'ASF': 0, 'IMO': 0, 'POL': 0, 'AUA':0, 'TUR':0, 'GCI':0, 'GFR':0, 'ASQ':0, 'PT1':0, 'PT2':0, 'PI1':0, 'PI2':0, 'PV1':0, 'PV2':0}
         self.threshold = {'HFUL': 85, 'TSUL':35, 'TSUH':80, 'USLP':0.001, 'TAVE': 0.025, 'TRAN': 5}
@@ -146,7 +152,7 @@ class DW_Algorithm:
     def call_conditions(self, voltage_buffer, current_buffer, toothrack_buffer, orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer, condition_dict):
         """Check conditions."""
         # self.time_ticker()
-        self.update_metrics(voltage_buffer, current_buffer,orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer)  
+        self.update_metrics(voltage_buffer, current_buffer,orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer, toothrack_buffer)  
         self.arc_start_attempt(voltage_buffer, condition_dict)
         self.arc_on(voltage_buffer, condition_dict)
         self.arc_stable(voltage_buffer, condition_dict)
@@ -160,10 +166,13 @@ class DW_Algorithm:
         self.turbulence(voltage_buffer, current_buffer, condition_dict)
         self.arc_off(voltage_buffer, condition_dict)
         self.pulsing(voltage_buffer, current_buffer, condition_dict)
-        self.position(toothrack_buffer)
+        self.position(toothrack_buffer)        
+        self.local_velocity()
+        self.weldhead_movement_detection(toothrack_buffer)
+        #self.get_rolling_mean()
 
 
-    def update_metrics(self, voltage_data, current_data,orb_tacho_data, orb_switch_data, orb_voltage_data):       
+    def update_metrics(self, voltage_data, current_data,orb_tacho_data, orb_switch_data, orb_voltage_data, toothrack_buffer):       
         voltage_chunk = voltage_data[-1000:]#[::10]
         current_chunk = current_data[-1000:]#[::10]
         
@@ -183,21 +192,23 @@ class DW_Algorithm:
         
         self.maxVoltageValue.append(np.max(voltage_chunk))
         self.minVoltageValue.append(np.min(voltage_chunk))
+
+        self.meanToothrack.append(np.mean(toothrack_buffer))
         
         if self.condition_dict['ASA'] == 1:              # Append the current index to ArcAttemptTrack when ASA is set to 1
             self.ArcAttemptTrack.append(1)              
 
         
-    def position(self, toothrack_buffer):         
-        toothrack_buffer = np.array(toothrack_buffer)
-        
+    def position(self, toothrack_buffer):                
         if self.condition_dict['AON'] == 1:
+            toothrack_buffer = np.array(toothrack_buffer)
             self.init_pos_buffer = np.append(self.init_pos_buffer, toothrack_buffer)  # Append new data to init_pos_buffer                
+            self.all_rolling_means.append(toothrack_buffer)
             # First phase: Collect data for 5 seconds, calculate the perid time and use 4 periods to calculate the mean value of the sinusoidal signal
             if len(self.init_pos_buffer) >= 2000  and self.positionFlag == 0 and self.positionFlagCollect == 0:
                 init_pos_buffer = np.array(self.init_pos_buffer)
                 init_pos_buffer = init_pos_buffer.flatten()
-                N = len(init_pos_buffer)
+                N = len(init_pos_buffer)    
                 T = 0.0025  # 1/(Values per seconds)
                 init_pos_detrend = detrend(init_pos_buffer)
     
@@ -219,16 +230,16 @@ class DW_Algorithm:
                 self.num_samples = 4 * samples_per_period
                 self.positionFlagCollect = 1
                 
-            if self.num_samples is not None and len(self.init_pos_buffer) >= self.num_samples and self.positionFlagCollect == 1:
+            if self.num_samples is not None and len(self.init_pos_buffer) >= self.num_samples and self.positionFlagCollect == 1 and self.positionFlag != 1:
                 subset_toothrack_buffer = self.init_pos_buffer[-self.num_samples:]
-                
-                # Calculate the mean value of this subset
-                self.mean_dist_value = np.mean(subset_toothrack_buffer)  
+                #with open("output_log.txt", "w") as f:
+                #    for value in subset_toothrack_buffer:
+                #        f.write(f"{value}\n")
+                self.mean_dist_value = np.mean(subset_toothrack_buffer) 
                 mean_crossings = np.where(np.diff(np.signbit(self.init_pos_buffer - self.mean_dist_value)))   
                 initial_distance = len(mean_crossings[0]) * 1.25  # 1.25 mm per crossing
                 self.Loc.append(initial_distance)
                 self.positionFlag = 1  
-
     
             # Second phase: When self.mean_dist_value is not 0 and positionFlag is 1
             if self.mean_dist_value != 0 and self.positionFlag == 1:
@@ -244,12 +255,33 @@ class DW_Algorithm:
                     else:                        
                         self.Loc.append(self.Loc[-1]) # No valid crossing detected, append the last value again
                 else:                    
-                    self.Loc.append(self.Loc[-1]) # No crossing detected, append the last value again
-                
-           
-            self.all_rolling_means.append(self.Loc[-1])
+                    self.Loc.append(self.Loc[-1]) # No crossing detected, append the last value again                
+                #print(self.chunks_processed,";", self.Loc[-1])
         if self.mean_dist_value == 0:
             self.Loc.append(0)    
+
+    def local_velocity(self):
+        if len(self.Loc) > 2 and self.Loc[-2] != self.Loc[-1] and self.Loc[-1] != 0:
+            time_interval = (self.chunks_processed - self.last_step_index) * 25 / 1000
+            position_change = self.Loc[-1] - self.Loc[self.last_step_index]
+            velocity = position_change / time_interval
+            self.velocity_list.append(velocity)
+            self.last_step_index = self.chunks_processed - 1            
+        else:
+            self.velocity_list.append(np.nan)
+
+    
+    def weldhead_movement_detection(self, threshold_std=0.4, threshold_trend=2):
+        if len(self.meanToothrack) >= 5:         
+            last_5_means = np.array(self.meanToothrack[-5:])    
+            slopes = np.diff(last_5_means)        
+            mean_slope = np.mean(slopes)    
+            if mean_slope > threshold_trend:
+                self.movement_status.append(1)
+            else:
+                self.movement_status.append(0)                
+            print(self.movement_status[-1], self.meanToothrack[-1])
+
 
     def arc_start_attempt(self, voltage_buffer, condition_dict):
         if condition_dict['ASA'] == 0 and condition_dict['AON'] == 0:
@@ -281,7 +313,7 @@ class DW_Algorithm:
     
 
     def arc_on(self, voltage_data, condition_dict):
-        self.ArcOnCriteria.append(3 < self.meanVoltageAbs[-1] < self.threshold['TSUH'])   
+        self.ArcOnCriteria.append(3 < self.meanVoltageAbs[-1] < 35)   
         # print(np.all(self.ArcOnCriteria[-20:]))
         if np.all(self.ArcOnCriteria[-10:]) and self.condition_dict['ASA'] == 1 and self.condition_dict['AON'] == 0 and sum(self.ArcAttemptTrack) >= 10:
             self.condition_dict['AON'] = 1
@@ -347,8 +379,7 @@ class DW_Algorithm:
         diff = np.diff(self.VoltageDownsaple)   #Calculate discrete differences along the dataset
         voltage_slope = np.abs(np.mean(diff))   #
         self.Slope_Criteria.append(voltage_slope)       
-        mean_slope = np.mean(self.Slope_Criteria[-30:])      
-        self.all_rolling_means.append(mean_slope)
+        mean_slope = np.mean(self.Slope_Criteria[-30:])
     
         if self.meanVoltage[-1] > 3 and mean_slope < self.threshold['TSUH'] and self.condition_dict['ASA'] == 1 and self.condition_dict['AON'] == 1 and self.condition_dict['ASL'] == 0:
             condition_dict['ASL'] = 1 
@@ -416,9 +447,8 @@ class DW_Algorithm:
                 RolRange = sum(self.RangeArray[-100:]) / 100
           
             mean_deviation_percentage = (latest_mean/RolMean)-1
-            range_deviation_percentage = (latest_range/RolRange)-1
+            range_deviation_percentage = (latest_range/RolRange)-1            
             
-            self.all_rolling_means.append(range_deviation_percentage)
             if mean_deviation_percentage > self.threshold['TAVE'] and range_deviation_percentage > self.threshold['TRAN']:
                 self.condition_dict['TUR'] = 1
                 if not self.turbulence_times or self.chunks_processed - self.turbulence_times[-1] >= 20:
@@ -542,7 +572,8 @@ class DW_Algorithm:
                 self.condition_dict['PV2'] = round(((np.mean(self.PulsUndershootMax)-np.mean(self.PulsUndershootMin))/np.mean(self.PulsUndershootMax))*100,2)
                 self.hasProcessedVoltages = True  # Set the flag to True after processing
 
-        
+    def get_rolling_mean(self):
+        return self.all_rolling_means    
 
             
     def reset(self):
@@ -694,13 +725,18 @@ class DW_Algorithm:
         self.PulsCrossingUpwardsVoltage = []
         self.PulsCrossingDownwardsVoltage = []
         
-                # Position
+        # Position
         self.init_pos_buffer = []
         self.positionFlag = 0
         self.mean_dist_value = 0
         self.Loc  = []
         self.period_time_detrended = 0
         self.positionFlagCollect = 0
+        self.num_samples = None
+        
+        # Velocity
+        self.last_step_index = -1
+        self.velocity_list = []
 
         
         self.condition_dict = {'ASA': 0, 'AON': 0, 'ASL': 0, 'ASM': 0, 'AST': 0, 'ASF': 0, 'IMO': 0, 'POL': 0, 'AUA':0, 'TUR':0, 'GCI':0, 'GFR':0, 'ASQ':0, 'PT1':0, 'PT2':0, 'PI1':0, 'PI2':0, 'PV1':0, 'PV2':0}
