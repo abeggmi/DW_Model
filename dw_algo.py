@@ -1,6 +1,7 @@
 from collections import deque
 import numpy as np
 import bisect
+from scipy.signal import savgol_filter
 
 
 class DW_Algorithm:
@@ -10,7 +11,8 @@ class DW_Algorithm:
         self.current_buffer = deque(maxlen=buffer_size)        
         self.orb_voltage_buffer = deque(maxlen=buffer_size)
         self.orb_switch_buffer = deque(maxlen=10)  # Adjusted for different sampling rate
-        self.orb_tacho_buffer = deque(maxlen=10)  # Adjusted for different sampling rate
+        self.orb_tacho_buffer = deque(maxlen=10)
+        self.z_axis_buffer = deque(maxlen=10)  
 
         #Global Metrics
         self.meanVoltage = []
@@ -80,6 +82,15 @@ class DW_Algorithm:
         self.estimationFlag = 0
         self.estimationChunk = []
         self.estimateLoc = 0
+
+        
+        #Z-axis calculation
+        self.ZCalib = np.array([])
+        self.Z_axis_calib = np.array([]) 
+        self.sensor_slope = 10.4  # Calibration slope
+        self.Z_axis_min = None
+        self.Z_axis_State = None
+        self.Z_axis_b_values = np.array([])
         
         # Orbital Localisation
         self.orbLoc = []
@@ -94,7 +105,11 @@ class DW_Algorithm:
         for v, i in zip(voltage_data, current_data):
             self.voltage_buffer.append(v)
             self.current_buffer.append(i)
-            
+        
+        if z_axis_data is not None:
+            for z in zip(z_axis_data):
+                self.z_axis_buffer.append(z)            
+
         if orb_voltage_data is not None:
             for ov in orb_voltage_data:
                 self.orb_voltage_buffer.append(ov)
@@ -138,7 +153,8 @@ class DW_Algorithm:
         orb_voltage_buffer = np.array(self.orb_voltage_buffer)
         orb_tacho_buffer = np.array(self.orb_tacho_buffer)
         orb_switch_buffer = np.array(self.orb_switch_buffer)
-        self.call_conditions(voltage_buffer, current_buffer, orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer, self.condition_dict)
+        z_axis_buffer = np.array(self.z_axis_buffer)
+        self.call_conditions(voltage_buffer, current_buffer, orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer, z_axis_buffer, self.condition_dict)
 
 
     def call_conditions(self, voltage_buffer, current_buffer, orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer, condition_dict):
@@ -152,6 +168,7 @@ class DW_Algorithm:
         self.acdc(current_buffer, condition_dict)
         self.polarity(voltage_buffer, condition_dict)
         self.arc_voltage(voltage_buffer, current_buffer, condition_dict)
+        self.process_z_axis_data(z_axis_buffer)
         self.gas_coverage()
         self.gas_flow_rate()
         self.arc_start_quality(voltage_buffer, condition_dict)
@@ -239,6 +256,8 @@ class DW_Algorithm:
             self.PulsingZeroCrossing = []
             self.CurrentMeanArray = []
             self.PulsCurrentBuffer = []
+            self.Z_axis_State = None
+            self.ZCalib = np.array([])
             keys_to_reset = ['AON', 'ASM', 'ASA', 'ASL', 'ASF', 'AST', 'TUR', 'AUA', 'GFR', 'GCI', 'ASQ', 'PT1', 'PT2', 'PI1', 'PI2']
             for key in keys_to_reset:
                 condition_dict[key] = 0    
@@ -335,6 +354,35 @@ class DW_Algorithm:
             self.condition_dict['POL'] = 1            
         elif self.condition_dict['AON'] == 1 and self.meanVoltage[-1] < 0.1 and self.condition_dict['POL'] == 0:
             self.condition_dict['POL'] = 2    
+    
+    def process_z_axis_data(self, z_axis_data):
+        z_data_chunk = np.array(z_axis_data)*self.sensor_slope   
+        
+        if self.Z_axis_min is None: #self.Al_min is the constant b in the equation y=a*x+b. If we don't have that number, only y=a*x is saved
+            self.Z_axis_calib = np.append(self.Z_axis_calib, z_data_chunk)
+        else:
+            self.Z_axis_calib = np.append(self.Z_axis_calib, z_data_chunk - self.Z_axis_min)
+        
+        if self.Z_axis_State is None and self.condition_dict['ASA'] == 1:
+            self.Z_axis_State = "Listening"
+
+        elif self.Z_axis_State == "Listening":
+            self.ZCalib = np.append(self.ZCalib, z_data_chunk)  #self.Calib is a list of sensor data from the beginning of the peak until AON, used to determine the calibration constant b afterwards.
+            if self.condition_dict['ASA'] == 1 and self.condition_dict['AON'] == 1:
+                self.Z_axis_State = "Calib"
+
+        elif self.Z_axis_State == "Calib":
+            window_size = 11  
+            poly_order = 3 
+            self.ZCalib = savgol_filter(self.Z_axis_calib, window_size, poly_order) #Savitzky-Golay filter to avoid outliers
+            self.Z_axis_min = np.min(self.Z_axis_calib)  #self.Al_min is the constant b of the ecuation y= a*x + b
+            self.Z_axis_State = "Running"
+            self.Z_axis_b_values = np.append(self.Z_axis_b_values, self.Z_axis_min)
+            if len(self.Z_axis_b_values) == 1: #we storage all the b values for further calculations. Additionally works as a calibration counter, to apply the calibration for all the previous data only in the first peak. 
+                self.Z_axis_calib = self.Z_axis_calib - self.Z_axis_min  #We take the raw signal multiplied by the slope y=a*x and add b (calibration constant) to all previuos array indices.
+
+
+
 
     def turbulence(self, voltage_data, current_data, condition_dict):              
         if self.condition_dict['AON'] == 1 and self.meanVoltageAbs[-1] > 4 and self.meanCurrentAbs[-1] > 15:# and self.condition_dict['AUA'] == 0:
