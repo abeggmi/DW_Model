@@ -87,6 +87,9 @@ class DW_Algorithm:
         # Velocity
         self.last_step_index = -1
         self.velocity_list = []
+
+        # Heat Input
+        self.heat_input_list = []
         
         self.condition_dict = {'ASA': 0, 'AON': 0, 'ASL': 0, 'ASM': 0, 'AST': 0, 'ASF': 0, 'IMO': 0, 'POL': 0, 'AUA':0, 'TUR':0, 'GCI':0, 'GFR':0, 'ASQ':0, 'PT1':0, 'PT2':0, 'PI1':0, 'PI2':0, 'PV1':0, 'PV2':0}
         self.threshold = {'HFUL': 85, 'TSUL':35, 'TSUH':80, 'USLP':0.001, 'TAVE': 0.025, 'TRAN': 5}
@@ -169,6 +172,7 @@ class DW_Algorithm:
         self.position(toothrack_buffer)        
         self.local_velocity()
         self.weldhead_movement_detection(toothrack_buffer)
+        self.heat_input()
         #self.get_rolling_mean()
 
 
@@ -206,36 +210,18 @@ class DW_Algorithm:
             self.all_rolling_means.append(toothrack_buffer)
             # First phase: Collect data for 5 seconds, calculate the perid time and use 4 periods to calculate the mean value of the sinusoidal signal
             if len(self.init_pos_buffer) >= 2000  and self.positionFlag == 0 and self.positionFlagCollect == 0:
-                init_pos_buffer = np.array(self.init_pos_buffer)
-                init_pos_buffer = init_pos_buffer.flatten()
-                N = len(init_pos_buffer)    
-                T = 0.0025  # 1/(Values per seconds)
-                init_pos_detrend = detrend(init_pos_buffer)
-    
-                # Perform FFT on the detrended data
-                yf_detrended = fft(init_pos_detrend)
-                xf_detrended = fftfreq(N, T)[:N//2]
-    
-                # Find the peak frequency in the detrended signal
-                idx_peak_detrended = np.argmax(np.abs(yf_detrended[:N//2]))
-                dominant_freq_detrended = np.abs(xf_detrended[idx_peak_detrended])
-    
-                # Calculate the period of the detrended signal
-                self.period_time_detrended = 1 / dominant_freq_detrended if dominant_freq_detrended != 0 else None
-    
-                
-                # Calculate the number of samples per period
-                samples_per_period = int(self.period_time_detrended / T)
-                # Create a subset of toothrack_buffer with exactly 4 full periods
-                self.num_samples = 4 * samples_per_period
                 self.positionFlagCollect = 1
                 
-            if self.num_samples is not None and len(self.init_pos_buffer) >= self.num_samples and self.positionFlagCollect == 1 and self.positionFlag != 1:
-                subset_toothrack_buffer = self.init_pos_buffer[-self.num_samples:]
+            if self.positionFlagCollect == 1 and self.positionFlag != 1:  
+                init_pos_buffer = np.array(self.init_pos_buffer)
+                fft_test = np.fft.fft(init_pos_buffer)
+                self.mean_dist_value = np.real(fft_test[0]) / len(init_pos_buffer)
+                
                 #with open("output_log.txt", "w") as f:
                 #    for value in subset_toothrack_buffer:
                 #        f.write(f"{value}\n")
-                self.mean_dist_value = np.mean(subset_toothrack_buffer) 
+                                ##Test
+
                 mean_crossings = np.where(np.diff(np.signbit(self.init_pos_buffer - self.mean_dist_value)))   
                 initial_distance = len(mean_crossings[0]) * 1.25  # 1.25 mm per crossing
                 self.Loc.append(initial_distance)
@@ -245,9 +231,8 @@ class DW_Algorithm:
             if self.mean_dist_value != 0 and self.positionFlag == 1:
                 # Accumulate more data points before checking for crossings
                 accumulated_data = np.append(self.init_pos_buffer[-20:], toothrack_buffer)
-                mean_crossings = np.where(np.diff(np.signbit(accumulated_data - self.mean_dist_value)))[0]  
-
-                minTresholdDistance = int((self.period_time_detrended / 4) / 0.025)       # Calculate the minimum distance between crossing (in chunks)                
+                mean_crossings = np.where(np.diff(np.signbit(accumulated_data - self.mean_dist_value)))[0]               
+                minTresholdDistance = 5
                 if len(mean_crossings) > 0:   #Avoid that fluctuations are counted as crossings
                     if all(value == self.Loc[-1] for value in self.Loc[-minTresholdDistance:]): # Check if there's a non-zero entry in the last minTresholdDistance entries                              
                         new_distance = self.Loc[-1] + 1.25  # Valid crossing detected, add 1.25 to the last value
@@ -255,22 +240,46 @@ class DW_Algorithm:
                     else:                        
                         self.Loc.append(self.Loc[-1]) # No valid crossing detected, append the last value again
                 else:                    
-                    self.Loc.append(self.Loc[-1]) # No crossing detected, append the last value again                
-                #print(self.chunks_processed,";", self.Loc[-1])
+                    self.Loc.append(self.Loc[-1]) # No crossing detected, append the last value again        
         if self.mean_dist_value == 0:
             self.Loc.append(0)    
-        #print(self.Loc[-1])
+        print(self.Loc[-1])
+
+    #def local_velocity(self):
+    #    if len(self.Loc) > 2 and self.Loc[-2] != self.Loc[-1] and self.Loc[-1] != 0:
+    #        time_interval = (self.chunks_processed - self.last_step_index) * 25 / 1000
+    #        position_change = self.Loc[-1] - self.Loc[self.last_step_index]
+    #        velocity = position_change / time_interval
+    #        self.velocity_list.append(velocity)
+    #        self.last_step_index = self.chunks_processed      
+    #    else:
+    #        self.velocity_list.append(np.nan)
+    #    print(self.velocity_list[-1]) 
 
     def local_velocity(self):
         if len(self.Loc) > 2 and self.Loc[-2] != self.Loc[-1] and self.Loc[-1] != 0:
             time_interval = (self.chunks_processed - self.last_step_index) * 25 / 1000
             position_change = self.Loc[-1] - self.Loc[self.last_step_index]
-            velocity = position_change / time_interval
-            self.velocity_list.append(velocity)
-            self.last_step_index = self.chunks_processed      
+            new_velocity = position_change / time_interval
+            
+            # Retrieve the last known velocity (if it exists) and check if it's 0
+            if len(self.velocity_list) > 0 and not np.isnan(self.velocity_list[-1]):
+                last_velocity = self.velocity_list[-1]                
+                if last_velocity == 0:
+                    self.velocity_list.append(new_velocity)
+                else:                    
+                    averaged_velocity = (new_velocity + last_velocity) / 2
+                    self.velocity_list.append(averaged_velocity)
+            else:                
+                self.velocity_list.append(new_velocity)            
+            # Update the last step index to the current processed chunk
+            self.last_step_index = self.chunks_processed
         else:
-            self.velocity_list.append(np.nan)
-        print(self.velocity_list[-1])
+            if len(self.velocity_list) == 0:
+                self.velocity_list.append(np.nan)  # No data to hold on to
+            else:
+                self.velocity_list.append(self.velocity_list[-1])  # Hold the last valid velocity
+        #print(self.velocity_list[-1])
 
     
     def weldhead_movement_detection(self, threshold_std=0.4, threshold_trend=2):
@@ -283,6 +292,19 @@ class DW_Algorithm:
             else:
                 self.movement_status.append(0)                
 
+
+    def heat_input(self):
+        valid_velocity = next((v for v in reversed(self.velocity_list) if not np.isnan(v)), np.nan)
+
+        if np.isnan(valid_velocity):        
+            return 0 
+
+        if valid_velocity > 1e-6:  # Avoid division by zero
+            heat_input = (self.meanVoltage[-1] * self.meanCurrent[-1]) / valid_velocity
+            self.heat_input_list.append(heat_input)
+        else:
+            self.heat_input_list.append(np.nan) # If velocity is invalid (NaN), set heat input to NaN
+        #print(self.heat_input_list[-1], self.meanVoltage[-1], self.meanCurrent[-1], valid_velocity)
 
     def arc_start_attempt(self, voltage_buffer, condition_dict):
         if condition_dict['ASA'] == 0 and condition_dict['AON'] == 0:
