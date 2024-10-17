@@ -27,7 +27,6 @@ class DW_Algorithm_orb:
         self.maxVoltageValue = []
         self.minVoltageValue = []
         self.slopes = []
-        self.slope_times = []
         self.regression_window = 50
         self.meanTachoAbs = []
         self.valid_mean_current = []
@@ -140,7 +139,6 @@ class DW_Algorithm_orb:
     # Sets the ocal value inside self.stats_dict
     def setOcal(self, ocal):
         self.stats_dict['OCAL'] = ocal
-        #print("set ocal value:",ocal)
     
     # Returns the entire stats_dict
     def get_stats_dict(self):
@@ -233,10 +231,11 @@ class DW_Algorithm_orb:
                 if self.voltage_below_35_time is not None:
                     self.current_stage = "Rotor delay"
                     condition_dict['SEQ'] = self.current_stage
-                    self.ArcStartTime = (self.voltage_below_35_time - self.ind_asq) * 0.000025
-                    print('Arc Start Time: ', self.ArcStartTime)
+                    self.condition_dict['AST'] = round(float((self.voltage_below_35_time - self.ind_asq) * 0.000025),4)
+                    print('Arc Start Time: ', self.condition_dict['AST'])
                     enable_conditions(stage_conditions[self.current_stage])
-            
+
+
         # Rotor Delay / Sectors
         elif self.current_stage == "Rotor delay":
             enable_conditions(stage_conditions[self.current_stage])
@@ -277,7 +276,6 @@ class DW_Algorithm_orb:
     def update_metrics(self, voltage_data, current_data,orb_tacho_data, orb_switch_data, orb_voltage_data):       
         voltage_chunk = voltage_data[-1000:]#[::10]
         current_chunk = current_data[-1000:]#[::10]
-        print(self.orbLoc[-1])
         # Calculate metrics for voltage
         self.meanVoltage.append(np.mean(voltage_chunk))
         self.meanVoltageAbs.append(np.mean(np.abs(voltage_chunk)))

@@ -7,7 +7,7 @@ from DW_Model.dw_stats import DW_Stats
 class DWModel:
     
     def __init__(self, config):
-        self.mode = 1        # 0: normal, 1: orbital
+        self.mode = 0        # 0: normal, 1: orbital
         self.config = config
         self.dw_stats = DW_Stats()
                 
@@ -47,11 +47,11 @@ class DWModel:
         # create new measurement object
         self.dw_stats.createNewMeasurement()
         
-    def evaluateData(self,voltage_data,current_data,motor_voltage=None,endswitch=None,tacho_data=None):
+    def evaluateData(self,voltage_data,current_data,toothrack_data=None, z_axis_data=None, motor_voltage=None,endswitch=None,tacho_data=None):
         
         # get conditions for actual chunk
         if (motor_voltage is None):
-            condition_dict = self.dw_algorithm.run(voltage_data,current_data)
+            condition_dict = self.dw_algorithm.run(voltage_data,current_data,toothrack_data,z_axis_data)
         if (motor_voltage is not None and endswitch is not None and tacho_data is not None):
             condition_dict = self.dw_algorithm.run(voltage_data,current_data,motor_voltage,endswitch,tacho_data)
 
