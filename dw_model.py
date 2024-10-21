@@ -70,4 +70,6 @@ class DWModel:
         
         return condition_dict
     
+    def get_rolling_mean(self):
+        return self.dw_algorithm.get_rolling_mean()  # Fetch from DW_Algorithm
     
