@@ -311,16 +311,15 @@ class DW_Algorithm:
                 self.velocity_list.append(self.velocity_list[-1])  # Hold the last valid velocity
                     
         
-    def weldhead_movement_detection(self, threshold_std=0.4, threshold_trend=0.2):
-        if len(self.meanToothrack) >= 50:         
-            last_5_means = np.array(self.meanToothrack[-50:])    
-            slopes = np.diff(last_5_means)        
+    def weldhead_movement_detection(self, threshold_std=0.4, threshold_trend=1.5):
+        if len(self.meanToothrack) >= 10:         
+            last_10_means = np.array(self.meanToothrack[-10:])    
+            slopes = np.abs(np.diff(last_10_means))        
             mean_slope = np.mean(slopes)
-            if np.abs(mean_slope) > threshold_trend:
+            if mean_slope > threshold_trend:
                 self.movement_status.append(1)
             else:
-                self.movement_status.append(0)                     
-
+                self.movement_status.append(0)                   
 
     def heat_input(self):
         valid_velocity = next((v for v in reversed(self.velocity_list) if not np.isnan(v)), np.nan)
