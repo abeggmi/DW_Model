@@ -485,7 +485,7 @@ class DW_Algorithm:
             self.condition_dict['POL'] = 2    
     
     def process_z_axis_data(self, z_axis_buffer):
-        z_data_chunk = np.array(z_axis_buffer)*self.sensor_slope  
+        z_data_chunk = np.array(z_axis_buffer)  
         
         if self.Z_axis_min is None: #self.Al_min is the constant b in the equation y=a*x+b. If we don't have that number, only y=a*x is saved
             self.Z_axis_calib = np.append(self.Z_axis_calib, z_data_chunk)
