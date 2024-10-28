@@ -535,7 +535,7 @@ class DW_Algorithm:
                     self.turbulence_times.append(self.chunks_processed)
             elif mean_deviation_percentage < self.threshold['TAVE'] and range_deviation_percentage < self.threshold['TRAN']:
                 self.condition_dict['TUR'] = 0
-            print(self.meanVoltage[-1], self.condition_dict['TUR'], mean_deviation_percentage, range_deviation_percentage)
+            #print(self.meanVoltage[-1], self.condition_dict['TUR'], mean_deviation_percentage, range_deviation_percentage)
             
 
     def gas_coverage(self):
