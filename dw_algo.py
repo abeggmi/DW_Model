@@ -197,12 +197,12 @@ class DW_Algorithm:
         self.gas_coverage()
         self.gas_flow_rate()
         self.arc_start_quality(voltage_buffer, condition_dict)
-        self.turbulence(voltage_buffer, current_buffer, condition_dict)
+        #self.turbulence(voltage_buffer, current_buffer, condition_dict)
         self.arc_off(voltage_buffer, condition_dict)
         self.pulsing(voltage_buffer, current_buffer, condition_dict)
         self.position(toothrack_buffer)        
         self.local_velocity()
-        self.weldhead_movement_detection(toothrack_buffer)
+        self.weldhead_movement_detection()
         self.heat_input()
         #self.get_rolling_mean()
 
@@ -247,11 +247,7 @@ class DW_Algorithm:
                 init_pos_buffer = np.array(self.init_pos_buffer)
                 fft_test = np.fft.fft(init_pos_buffer)
                 self.mean_dist_value = np.real(fft_test[0]) / len(init_pos_buffer)
-                
-                #with open("output_log.txt", "w") as f:
-                #    for value in subset_toothrack_buffer:
-                #        f.write(f"{value}\n")
-                                ##Test
+
 
                 mean_crossings = np.where(np.diff(np.signbit(self.init_pos_buffer - self.mean_dist_value)))   
                 initial_distance = len(mean_crossings[0]) * 1.25  # 1.25 mm per crossing
@@ -287,12 +283,12 @@ class DW_Algorithm:
     #    print(self.velocity_list[-1]) 
 
     def local_velocity(self):
-        if len(self.Loc) > 2 and self.Loc[-2] != self.Loc[-1] and self.Loc[-1] != 0:
+        if len(self.Loc) > 2 and self.Loc[-2] != self.Loc[-1] and self.Loc[-1] != 0:    # If the last 2 positions are different (and is not 0), calculate the velocity
             time_interval = (self.chunks_processed - self.last_step_index) * 25 / 1000
             position_change = self.Loc[-1] - self.Loc[self.last_step_index]
             new_velocity = position_change / time_interval
             
-            # Retrieve the last known velocity (if it exists) and check if it's 0
+            # If there is a valid velocity in the list, average the new velocity with the last one
             if len(self.velocity_list) > 0 and not np.isnan(self.velocity_list[-1]):
                 last_velocity = self.velocity_list[-1]                
                 if last_velocity == 0:
@@ -304,22 +300,24 @@ class DW_Algorithm:
                 self.velocity_list.append(new_velocity)            
             # Update the last step index to the current processed chunk
             self.last_step_index = self.chunks_processed
-        else:
+        else:                                                                           # If the last two positions are the same keep the velocity. If the last was a 0, keep the 0. 
             if len(self.velocity_list) == 0:
                 self.velocity_list.append(0)  # No data to hold on to
             else:
                 self.velocity_list.append(self.velocity_list[-1])  # Hold the last valid velocity
                     
-        
-    def weldhead_movement_detection(self, threshold_std=0.4, threshold_trend=1.5):
-        if len(self.meanToothrack) >= 10:         
-            last_10_means = np.array(self.meanToothrack[-10:])    
-            slopes = np.abs(np.diff(last_10_means))        
-            mean_slope = np.mean(slopes)
+     
+
+    def weldhead_movement_detection(self, threshold_trend=0.5):
+        if len(self.meanToothrack) >= 5:         
+            last_5_means = np.array(self.meanToothrack[-5:])    
+            slopes = np.abs(np.diff(last_5_means))        
+            mean_slope = np.mean(slopes)           
             if mean_slope > threshold_trend:
                 self.movement_status.append(1)
             else:
-                self.movement_status.append(0)                   
+                self.movement_status.append(0)     
+            print(mean_slope, self.movement_status[-1])
 
     def heat_input(self):
         valid_velocity = next((v for v in reversed(self.velocity_list) if not np.isnan(v)), np.nan)
@@ -503,7 +501,7 @@ class DW_Algorithm:
                     self.Z_axis_State = "Calib"
 
         elif self.Z_axis_State == "Calib":
-            print(len(self.Z_axis_calib))
+            #print(len(self.Z_axis_calib))
             window_size = 11
             poly_order = 3
             self.ZCalib = savgol_filter(self.Z_axis_calib, window_size, poly_order) #Savitzky-Golay filter to avoid outliers
