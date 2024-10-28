@@ -485,7 +485,7 @@ class DW_Algorithm:
         z_data_chunk = np.array(z_axis_buffer)  
         
         if self.Z_axis_min is None: #self.Al_min is the constant b in the equation y=a*x+b. If we don't have that number, only y=a*x is saved
-            self.Z_axis_calib = np.append(self.Z_axis_calib, z_data_chunk)
+            self.Z_axis_calib = np.append(self.Z_axis_calib, 0)
         else:          
             self.Z_axis_calib = np.append(self.Z_axis_calib, z_data_chunk - self.Z_axis_min)
                     
@@ -501,10 +501,7 @@ class DW_Algorithm:
 
         elif self.Z_axis_State == "Calib":
             #print(len(self.Z_axis_calib))
-            window_size = 11
-            poly_order = 3
-            self.ZCalib = savgol_filter(self.Z_axis_calib, window_size, poly_order) #Savitzky-Golay filter to avoid outliers
-            self.Z_axis_min = np.min(self.Z_axis_calib)  #self.Al_min is the constant b of the ecuation y= a*x + b
+            self.Z_axis_min = np.min(self.ZCalib)  #self.Al_min is the constant b of the ecuation y= a*x + b
             self.Z_axis_State = "Running"
             self.Z_axis_b_values = np.append(self.Z_axis_b_values, self.Z_axis_min)
             if len(self.Z_axis_b_values) == 1: #we storage all the b values for further calculations. Additionally works as a calibration counter, to apply the calibration for all the previous data only in the first peak. 
@@ -815,6 +812,14 @@ class DW_Algorithm:
         self.positionFlagCollect = 0
         self.num_samples = None
         
+        # Zaxis
+        self.ZCalib = np.array([])
+        self.Z_axis_calib = np.array([]) 
+        self.Z_axis_min = None
+        self.Z_axis_State = None
+        self.Z_axis_b_values = np.array([])
+        self.calibration_times = 0
+
         # Velocity
         self.last_step_index = -1
         self.velocity_list = []
