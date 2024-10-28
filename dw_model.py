@@ -1,4 +1,7 @@
 
+import eventlet
+eventlet.monkey_patch()
+
 from DW_Model.dw_algo import DW_Algorithm
 from DW_Model.dw_algo_orb import DW_Algorithm_orb
 from DW_Model.dw_stats import DW_Stats
