@@ -271,25 +271,21 @@ class DW_Algorithm:
         if self.mean_dist_value == 0:
             self.Loc.append(0)
 
-    #def local_velocity(self):
-    #    if len(self.Loc) > 2 and self.Loc[-2] != self.Loc[-1] and self.Loc[-1] != 0:
-    #        time_interval = (self.chunks_processed - self.last_step_index) * 25 / 1000
-    #        position_change = self.Loc[-1] - self.Loc[self.last_step_index]
-    #        velocity = position_change / time_interval
-    #        self.velocity_list.append(velocity)
-    #        self.last_step_index = self.chunks_processed      
-    #    else:
-    #        self.velocity_list.append(np.nan)
-    #    print(self.velocity_list[-1]) 
 
     def local_velocity(self):
+            
+        if len(self.movement_status) > 0 and self.movement_status[-1] == 0:
+            # Append 0 to the velocity list if movement status indicates no movement
+            self.velocity_list.append(0)
+            return  # Exit the function early
+        
         if len(self.Loc) > 2 and self.Loc[-2] != self.Loc[-1] and self.Loc[-1] != 0:    # If the last 2 positions are different (and is not 0), calculate the velocity
             time_interval = (self.chunks_processed - self.last_step_index) * 25 / 1000
             position_change = self.Loc[-1] - self.Loc[self.last_step_index]
             new_velocity = position_change / time_interval
             
             # If there is a valid velocity in the list, average the new velocity with the last one
-            if len(self.velocity_list) > 0 and not np.isnan(self.velocity_list[-1]):
+            if len(self.velocity_list) > 0:
                 last_velocity = self.velocity_list[-1]                
                 if last_velocity == 0:
                     self.velocity_list.append(new_velocity)
@@ -305,6 +301,7 @@ class DW_Algorithm:
                 self.velocity_list.append(0)  # No data to hold on to
             else:
                 self.velocity_list.append(self.velocity_list[-1])  # Hold the last valid velocity
+
                     
      
 
@@ -317,7 +314,8 @@ class DW_Algorithm:
                 self.movement_status.append(1)
             else:
                 self.movement_status.append(0)     
-            print(mean_slope, self.movement_status[-1])
+            #print(mean_slope, self.movement_status[-1])
+            print(self.velocity_list[-1], self.Loc[-1], self.movement_status[-1]) 
 
     def heat_input(self):
         valid_velocity = next((v for v in reversed(self.velocity_list) if not np.isnan(v)), np.nan)

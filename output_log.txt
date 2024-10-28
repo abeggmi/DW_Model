@@ -1,5 +1,1 @@
-Not all diff values lie between 250 and 255 channel nr:  28
-[2056 2066 2066]
-Not all diff values lie between 250 and 255 channel nr:  28
-[2056 2066 2066]
-legality:  0
+legality:  1
