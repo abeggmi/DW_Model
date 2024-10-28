@@ -306,7 +306,7 @@ class DW_Algorithm:
             self.last_step_index = self.chunks_processed
         else:
             if len(self.velocity_list) == 0:
-                self.velocity_list.append(np.nan)  # No data to hold on to
+                self.velocity_list.append(0)  # No data to hold on to
             else:
                 self.velocity_list.append(self.velocity_list[-1])  # Hold the last valid velocity
                     
