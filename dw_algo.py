@@ -118,7 +118,7 @@ class DW_Algorithm:
         self.orbLoc = []
         
         self.condition_dict = {'ASA': 0, 'AON': 0, 'ASL': 0, 'ASM': 0, 'AST': 0, 'ASF': 0, 'IMO': 0, 'POL': 0, 'AUA':0, 'TUR':0, 'GCI':0, 'GFR':0, 'ASQ':0, 'PT1':0, 'PT2':0, 'PI1':0, 'PI2':0, 'PV1':0, 'PV2':0}
-        self.threshold = {'HFUL': 85, 'TSUL':35, 'TSUH':80, 'USLP':0.001, 'TAVE': 0.025, 'TRAN': 5}
+        self.threshold = {'HFUL': 85, 'TSUL':35, 'TSUH':80, 'USLP':0.001, 'TAVE': 0.25, 'TRAN': 5}
         self.stats_dict = {}
 
 
@@ -197,7 +197,7 @@ class DW_Algorithm:
         self.gas_coverage()
         self.gas_flow_rate()
         self.arc_start_quality(voltage_buffer, condition_dict)
-        #self.turbulence(voltage_buffer, current_buffer, condition_dict)
+        self.turbulence(voltage_buffer, current_buffer, condition_dict)
         self.arc_off(voltage_buffer, condition_dict)
         self.pulsing(voltage_buffer, current_buffer, condition_dict)
         self.position(toothrack_buffer)        
@@ -235,12 +235,13 @@ class DW_Algorithm:
 
         
     def position(self, toothrack_buffer):                
+        
         if self.condition_dict['AON'] == 1:
             toothrack_buffer = np.array(toothrack_buffer)
             self.init_pos_buffer = np.append(self.init_pos_buffer, toothrack_buffer)  # Append new data to init_pos_buffer                
-            self.all_rolling_means.append(toothrack_buffer)
-            # First phase: Collect data for 5 seconds, calculate the perid time and use 4 periods to calculate the mean value of the sinusoidal signal
-            if len(self.init_pos_buffer) >= 2000  and self.positionFlag == 0 and self.positionFlagCollect == 0:
+            #self.all_rolling_means.append(toothrack_buffer)       
+            # First phase: Collect data to calculate the mean value of the sinusoidal signal
+            if len(self.init_pos_buffer) >= 3000  and self.positionFlag == 0 and self.positionFlagCollect == 0:
                 self.positionFlagCollect = 1
                 
             if self.positionFlagCollect == 1 and self.positionFlag != 1:  
@@ -270,6 +271,7 @@ class DW_Algorithm:
                     self.Loc.append(self.Loc[-1]) # No crossing detected, append the last value again        
         if self.mean_dist_value == 0:
             self.Loc.append(0)
+        #print(self.meanToothrack[-1], self.mean_dist_value)
 
 
     def local_velocity(self):
@@ -314,8 +316,7 @@ class DW_Algorithm:
                 self.movement_status.append(1)
             else:
                 self.movement_status.append(0)     
-            #print(mean_slope, self.movement_status[-1])
-            print(self.velocity_list[-1], self.Loc[-1], self.movement_status[-1]) 
+            #print(self.velocity_list[-1], self.Loc[-1], self.movement_status[-1]) 
 
     def heat_input(self):
         valid_velocity = next((v for v in reversed(self.velocity_list) if not np.isnan(v)), np.nan)
@@ -510,8 +511,6 @@ class DW_Algorithm:
                 self.Z_axis_calib = self.Z_axis_calib - self.Z_axis_min  #We take the raw signal multiplied by the slope y=a*x and add b (calibration constant) to all previuos array indices.
 
 
-
-
     def turbulence(self, voltage_data, current_data, condition_dict):              
         if self.condition_dict['AON'] == 1 and self.meanVoltageAbs[-1] > 4 and self.meanCurrentAbs[-1] > 15:# and self.condition_dict['AUA'] == 0:
             latest_mean = self.meanVoltage[-1]
@@ -530,13 +529,14 @@ class DW_Algorithm:
             mean_deviation_percentage = (latest_mean/RolMean)-1
             range_deviation_percentage = (latest_range/RolRange)-1            
             
-            if mean_deviation_percentage > self.threshold['TAVE'] and range_deviation_percentage > self.threshold['TRAN']:
+            if mean_deviation_percentage > self.threshold['TAVE'] and 0 < range_deviation_percentage < 1.5:
                 self.condition_dict['TUR'] = 1
                 if not self.turbulence_times or self.chunks_processed - self.turbulence_times[-1] >= 20:
                     self.turbulence_times.append(self.chunks_processed)
             elif mean_deviation_percentage < self.threshold['TAVE'] and range_deviation_percentage < self.threshold['TRAN']:
                 self.condition_dict['TUR'] = 0
-
+            print(self.meanVoltage[-1], self.condition_dict['TUR'], mean_deviation_percentage, range_deviation_percentage)
+            
 
     def gas_coverage(self):
         #Using binary search: Checks the first index which is relevant for us if we want to check possible turbulences in the last 400 values. 
