@@ -210,7 +210,7 @@ class DW_Algorithm:
     def update_metrics(self, voltage_data, current_data,orb_tacho_data, orb_switch_data, orb_voltage_data, toothrack_buffer):       
         voltage_chunk = voltage_data[-1000:]#[::10]
         current_chunk = current_data[-1000:]#[::10]
-        
+                
         # Calculate metrics for voltage
         self.meanVoltage.append(np.mean(voltage_chunk))
         self.meanVoltageAbs.append(np.mean(np.abs(voltage_chunk)))
@@ -232,6 +232,8 @@ class DW_Algorithm:
         
         if self.condition_dict['ASA'] == 1:              # Append the current index to ArcAttemptTrack when ASA is set to 1
             self.ArcAttemptTrack.append(1)              
+        
+        #print(self.meanCurrent[-1],self.meanCurrentAbs[-1],self.meanVoltage[-1],self.meanVoltageAbs[-1])
 
         
     def position(self, toothrack_buffer):                
@@ -431,7 +433,6 @@ class DW_Algorithm:
         voltage_slope = np.abs(np.mean(diff))   #
         self.Slope_Criteria.append(voltage_slope)       
         mean_slope = np.mean(self.Slope_Criteria[-30:])
-    
         if self.meanVoltage[-1] > 3 and mean_slope < self.threshold['USLP'] and self.condition_dict['ASA'] == 1 and self.condition_dict['AON'] == 1 and self.condition_dict['ASL'] == 0:
             condition_dict['ASL'] = 1
 
@@ -656,89 +657,7 @@ class DW_Algorithm:
     def get_rolling_mean(self):
         return self.all_rolling_means    
 
-            
-    def reset(self):
-        self.voltage_buffer = deque(maxlen=self.buffer_size)
-        self.current_buffer = deque(maxlen=self.buffer_size)        
-        self.orb_voltage_buffer = deque(maxlen=self.buffer_size)
-        self.orb_switch_buffer = deque(maxlen=10)  # Adjusted for different sampling rate
-        self.orb_tacho_buffer = deque(maxlen=10)  # Adjusted for different sampling rate
 
-        #Global Metrics
-        self.meanVoltage = []
-        self.meanVoltageAbs = []
-        self.meanCurrent = []
-        self.meanCurrentAbs = []
-        self.VoltageDownsaple = None
-        self.CurrentDownsaple = None
-        self.chunks_processed = 0
-        self.ArcAttemptTrack = []
-        self.VoltageStd = []
-        self.maxVoltageValue = []
-        self.minVoltageValue = []
-        
-        #Arc On
-        self.ArcOnCriteria = []        
-        #Arc Start 
-        self.ASA_Criteria = []  
-        self.ASATime = 0
-        #Arc Start Time        
-        self.StartTime = 0        
-        self.HFStartDetect = 0        
-        #Arc Stable      
-        self.Slope_Criteria = []
-        #ACDC
-        self.CurrentSign = []           
-        #Turbulence
-        self.MeanArray = []
-        self.RangeArray = []
-        self.all_rolling_means = []
-        self.turbulence_times = []
-        #Gas Flow Rate
-        self.GasFlowCriteria = []
-        
-        #Arc Quality
-        self.peak_detected = False
-        self.voltage_below_35_time = None
-        self.rate_of_change_calculated = False
-        self.voltage_data_accumulated = np.array([], dtype=float)
-        self.samples_needed_for_roc = 2000        
-        self.state = "listening_ignition"
-        self.ind_asq = 0
-        
-        # Pulsing
-        self.chunks_processed = 0
-        self.mean_current = None
-        self.PulsingZeroCrossing = []
-        self.CurrentMeanArray = []        
-        self.PulsCurrentBuffer = []        
-        self.PulsOvershootMax = []
-        self.PulsOvershootMin = []
-        self.PulsUndershootMax = []
-        self.PulsUndershootMin = []       
-        self.PulsCrossingUpwards = []
-        self.PulsCrossingDownwards = []
-        self.hasProcessedVoltages = False
-        self.PulsCrossingUpwardsVoltage = []
-        self.PulsCrossingDownwardsVoltage = []
-        
-        
-        # Orbital Autocalibration
-        self.tacho_integral = []
-        self.tacho_switch = []
-        self.switch_off_index = []  # Initialize the last switch off index
-        self.switch_flag = 1 # 1: Switch on, 0: switch off
-        self.orbital_selfcalib = []
-        self.estimationFlag = 0
-        self.estimationChunk = []
-        self.estimateLoc = 0
-        
-        # Orbital Localisation
-        self.orbLoc = []
-        
-        self.condition_dict = {'ASA': 0, 'AON': 0, 'ASL': 0, 'ASM': 0, 'AST': 0, 'ASF': 0, 'IMO': 0, 'POL': 0, 'AUA':0, 'TUR':0, 'GCI':0, 'GFR':0, 'ASQ':0, 'PT1':0, 'PT2':0, 'PI1':0, 'PI2':0, 'PV1':0, 'PV2':0}
-        self.threshold = {'HFUL': 85, 'TSUL':35, 'TSUH':80, 'USLP':0.001, 'TAVE': 0.025, 'TRAN': 5}
-        self.stats_dict = {}
 
             
     def reset(self):
@@ -814,10 +733,25 @@ class DW_Algorithm:
         self.period_time_detrended = 0
         self.positionFlagCollect = 0
         self.num_samples = None
+        self.movement_status = []
+        self.meanToothrack = []
         
         # Velocity
         self.last_step_index = -1
         self.velocity_list = []
+        
+        # Heat Input
+        self.heat_input_list = []
+
+        #Z-axis calculation
+        self.ZCalib = np.array([])
+        self.Z_axis_calib = np.array([]) 
+        self.sensor_slope = 10.4  # Calibration slope
+        self.Z_axis_min = None
+        self.Z_axis_State = None
+        self.Z_axis_b_values = np.array([])
+        self.calibration_times = 0
+        
 
         
         self.condition_dict = {'ASA': 0, 'AON': 0, 'ASL': 0, 'ASM': 0, 'AST': 0, 'ASF': 0, 'IMO': 0, 'POL': 0, 'AUA':0, 'TUR':0, 'GCI':0, 'GFR':0, 'ASQ':0, 'PT1':0, 'PT2':0, 'PI1':0, 'PI2':0, 'PV1':0, 'PV2':0}
