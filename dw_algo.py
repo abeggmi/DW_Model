@@ -197,7 +197,8 @@ class DW_Algorithm:
         self.gas_coverage()
         self.gas_flow_rate()
         self.arc_start_quality(voltage_buffer, condition_dict)
-        self.turbulence(voltage_buffer, current_buffer, condition_dict)
+        #self.turbulence(voltage_buffer, current_buffer, condition_dict)
+        self.turbulencePulse(voltage_buffer, current_buffer, condition_dict)
         self.arc_off(voltage_buffer, condition_dict)
         self.pulsing(voltage_buffer, current_buffer, condition_dict)
         self.position(toothrack_buffer)        
@@ -233,7 +234,7 @@ class DW_Algorithm:
         if self.condition_dict['ASA'] == 1:              # Append the current index to ArcAttemptTrack when ASA is set to 1
             self.ArcAttemptTrack.append(1)              
         
-        #print(self.meanCurrent[-1],self.meanCurrentAbs[-1],self.meanVoltage[-1],self.meanVoltageAbs[-1])
+        print(self.meanCurrent[-1],self.meanCurrentAbs[-1],self.meanVoltage[-1],self.meanVoltageAbs[-1])
 
         
     def position(self, toothrack_buffer):                
@@ -535,6 +536,35 @@ class DW_Algorithm:
                 self.condition_dict['TUR'] = 0
             #print(self.meanVoltage[-1], self.condition_dict['TUR'], mean_deviation_percentage, range_deviation_percentage)
             
+
+    def turbulencePulse(self, voltage_data, current_data, condition_dict):       
+        # rolling mean, rolling max, rolling min berechnen
+        # threshold setzen       
+        if self.condition_dict['AON'] == 1 and self.meanVoltageAbs[-1] > 4 and self.meanCurrentAbs[-1] > 15:# and self.condition_dict['AUA'] == 0:
+            
+            latest_mean = np.mean(self.meanVoltage[-10:])
+            latest_range = np.max(self.meanVoltage[-10:])
+
+            self.MeanArray.append(latest_mean)  # Directly set the rolling mean to the current mean
+            self.RangeArray.append(latest_range)
+            
+            if len(self.MeanArray) < 10:
+                RolMean = sum(self.MeanArray) / len(self.MeanArray)  
+                RolRange = sum(self.RangeArray) / len(self.RangeArray)  
+            else:
+                RolMean = sum(self.MeanArray[-10:]) / 10
+                RolRange = sum(self.RangeArray[-10:]) / 10
+          
+            mean_deviation_percentage = (latest_mean/RolMean)-1
+            range_deviation_percentage = (latest_range/RolRange)-1            
+            
+            if mean_deviation_percentage > self.threshold['TAVE'] and 0 < range_deviation_percentage < 1.5:
+                self.condition_dict['TUR'] = 1
+                if not self.turbulence_times or self.chunks_processed - self.turbulence_times[-1] >= 20:
+                    self.turbulence_times.append(self.chunks_processed)
+            elif mean_deviation_percentage < self.threshold['TAVE'] and range_deviation_percentage < self.threshold['TRAN']:
+                self.condition_dict['TUR'] = 0
+            #print(self.meanVoltage[-1], self.condition_dict['TUR'], mean_deviation_percentage, range_deviation_percentage)
 
     def gas_coverage(self):
         #Using binary search: Checks the first index which is relevant for us if we want to check possible turbulences in the last 400 values. 
