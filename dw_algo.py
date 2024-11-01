@@ -4,6 +4,7 @@ import bisect
 from scipy.signal import savgol_filter
 from scipy.fft import fft, fftfreq
 from scipy.signal import detrend
+from sklearn.cluster import KMeans
 
 
 class DW_Algorithm:
@@ -65,7 +66,8 @@ class DW_Algorithm:
         self.mean_current = None
         self.PulsingZeroCrossing = []
         self.CurrentMeanArray = []        
-        self.PulsCurrentBuffer = []        
+        self.PulsCurrentBuffer = []
+        self.PulsVoltageBuffer = []       
         self.PulsOvershootMax = []
         self.PulsOvershootMin = []
         self.PulsUndershootMax = []
@@ -118,7 +120,7 @@ class DW_Algorithm:
         self.orbLoc = []
         
         self.condition_dict = {'ASA': 0, 'AON': 0, 'ASL': 0, 'ASM': 0, 'AST': 0, 'ASF': 0, 'IMO': 0, 'POL': 0, 'AUA':0, 'TUR':0, 'GCI':0, 'GFR':0, 'ASQ':0, 'PT1':0, 'PT2':0, 'PI1':0, 'PI2':0, 'PV1':0, 'PV2':0}
-        self.threshold = {'HFUL': 85, 'TSUL':35, 'TSUH':80, 'USLP':0.001, 'TAVE': 0.25, 'TRAN': 5}
+        self.threshold = {'HFUL': 85, 'TSUL':35, 'TSUH':80, 'USLP':0.001, 'TAVE': 0.015, 'TRAN': 5}
         self.stats_dict = {}
 
 
@@ -200,7 +202,8 @@ class DW_Algorithm:
         #self.turbulence(voltage_buffer, current_buffer, condition_dict)
         self.turbulencePulse(voltage_buffer, current_buffer, condition_dict)
         self.arc_off(voltage_buffer, condition_dict)
-        self.pulsing(voltage_buffer, current_buffer, condition_dict)
+        #self.pulsing(voltage_buffer, current_buffer, condition_dict)
+        self.pulsingV2(voltage_buffer, current_buffer, condition_dict)
         self.position(toothrack_buffer)        
         self.local_velocity()
         self.weldhead_movement_detection()
@@ -234,7 +237,7 @@ class DW_Algorithm:
         if self.condition_dict['ASA'] == 1:              # Append the current index to ArcAttemptTrack when ASA is set to 1
             self.ArcAttemptTrack.append(1)              
         
-        print(self.meanCurrent[-1],self.meanCurrentAbs[-1],self.meanVoltage[-1],self.meanVoltageAbs[-1])
+        #print(self.meanCurrent[-1],self.meanCurrentAbs[-1],self.meanVoltage[-1],self.meanVoltageAbs[-1])
 
         
     def position(self, toothrack_buffer):                
@@ -539,8 +542,8 @@ class DW_Algorithm:
 
     def turbulencePulse(self, voltage_data, current_data, condition_dict):       
         # rolling mean, rolling max, rolling min berechnen
-        # threshold setzen       
-        if self.condition_dict['AON'] == 1 and self.meanVoltageAbs[-1] > 4 and self.meanCurrentAbs[-1] > 15:# and self.condition_dict['AUA'] == 0:
+        # threshold setzen       self.ASATime = self.chunks_processed   
+        if self.condition_dict['AON'] == 1 and self.meanVoltageAbs[-1] > 4 and self.meanCurrentAbs[-1] > 15 and self.chunks_processed - self.ASATime > 250:# and self.condition_dict['AUA'] == 0:
             
             latest_mean = np.mean(self.meanVoltage[-10:])
             latest_range = np.max(self.meanVoltage[-10:])
@@ -558,13 +561,13 @@ class DW_Algorithm:
             mean_deviation_percentage = (latest_mean/RolMean)-1
             range_deviation_percentage = (latest_range/RolRange)-1            
             
-            if mean_deviation_percentage > self.threshold['TAVE'] and 0 < range_deviation_percentage < 1.5:
+            if mean_deviation_percentage > self.threshold['TAVE'] and 0 < range_deviation_percentage < 0.05:
                 self.condition_dict['TUR'] = 1
                 if not self.turbulence_times or self.chunks_processed - self.turbulence_times[-1] >= 20:
                     self.turbulence_times.append(self.chunks_processed)
             elif mean_deviation_percentage < self.threshold['TAVE'] and range_deviation_percentage < self.threshold['TRAN']:
                 self.condition_dict['TUR'] = 0
-            #print(self.meanVoltage[-1], self.condition_dict['TUR'], mean_deviation_percentage, range_deviation_percentage)
+            print(self.meanVoltage[-1], self.condition_dict['TUR'], mean_deviation_percentage, range_deviation_percentage)
 
     def gas_coverage(self):
         #Using binary search: Checks the first index which is relevant for us if we want to check possible turbulences in the last 400 values. 
@@ -609,7 +612,7 @@ class DW_Algorithm:
     def pulsing(self, voltage_data, current_data, condition_dict):        
         pulsing = 1 if np.max(self.meanCurrentAbs[-10:]) - np.min(self.meanCurrentAbs[-10:]) > 5 and self.condition_dict['IMO'] == 1 else 0
 
-        if self.condition_dict['AON'] == 1 and (self.chunks_processed - self.ASATime) < 400 and self.condition_dict['PT1'] == 0 and pulsing == 1:
+        if self.condition_dict['AON'] == 1 and (self.chunks_processed - self.ASATime) < 600 and self.condition_dict['PT1'] == 0 and pulsing == 1:
             self.CurrentMeanArray.append(self.meanCurrent[-1])
             
             if len(self.CurrentMeanArray) > 120:
@@ -645,7 +648,7 @@ class DW_Algorithm:
                 if len(self.PulsCurrentBuffer) < 100000:
                     self.PulsCurrentBuffer.extend(current_data)
                 else:
-                    hist, bin_edges = np.histogram(self.PulsCurrentBuffer, bins=1000, density=True)
+                    hist, bin_edges = np.histogram(self.PulsCurrentBuffer, bins=5000, density=True)
                     bin_centers = (bin_edges[:-1] + bin_edges[1:]) / 2
                     I1_index = np.argmax(hist)
                     I1 = round(bin_centers[I1_index], 2)
@@ -680,6 +683,53 @@ class DW_Algorithm:
                 self.condition_dict['PV1'] = round(((np.mean(self.PulsOvershootMax)-np.mean(self.PulsOvershootMin))/np.mean(self.PulsOvershootMin))*100,2)
                 self.condition_dict['PV2'] = round(((np.mean(self.PulsUndershootMax)-np.mean(self.PulsUndershootMin))/np.mean(self.PulsUndershootMax))*100,2)
                 self.hasProcessedVoltages = True  # Set the flag to True after processing
+
+
+    def pulsingV2(self, voltage_data, current_data, condition_dict):
+        pulsing = 1 if np.max(self.meanCurrentAbs[-10:]) - np.min(self.meanCurrentAbs[-10:]) > 5 and condition_dict['IMO'] == 1 else 0
+
+        if condition_dict['AON'] == 1 and (self.chunks_processed - self.ASATime) > 150 and condition_dict['PT1'] == 0 and pulsing == 1:
+            self.CurrentMeanArray.append(self.meanCurrent[-1])
+            
+            # Collect data until PulsCurrentBuffer and PulsVoltageBuffer reach the desired size
+            if len(self.PulsCurrentBuffer) < 100000:
+                self.PulsCurrentBuffer.extend(self.CurrentDownsaple)
+                self.PulsVoltageBuffer.extend(self.VoltageDownsaple)
+            
+            # Perform K-means clustering once buffer has enough data
+            if len(self.PulsCurrentBuffer) >= 100000:
+                print('PULSE: Stage 3')
+                
+                # Combine current and voltage data into a 2D array for simultaneous K-means clustering
+                combined_data = np.column_stack((self.PulsCurrentBuffer[-100000:], self.PulsVoltageBuffer[-100000:]))
+                kmeans = KMeans(n_clusters=2, random_state=0).fit(combined_data)
+                centers = kmeans.cluster_centers_
+                labels = kmeans.labels_
+                
+                # Determine which center is upper plateau and which is lower, based on current values
+                if centers[0, 0] > centers[1, 0]:  # Comparing the current component
+                    upper_cluster, lower_cluster = 0, 1
+                else:
+                    upper_cluster, lower_cluster = 1, 0
+                
+                # Calculate t1 and t2 values based on cluster transitions
+                transitions = np.where(np.diff(labels) != 0)[0] + 1
+                t1_values, t2_values = [], []
+
+                for i in range(0, len(transitions) - 1, 2):
+                    period_labels = labels[transitions[i]:transitions[i + 1]] if (i + 1) < len(transitions) else []
+                    t1 = np.sum(period_labels == upper_cluster) * 0.000025
+                    t2 = np.sum(period_labels == lower_cluster) * 0.000025
+                    t1_values.append(t1)
+                    t2_values.append(t2)
+                
+                # Set PI1, PI2, PV1, and PV2 from combined centers
+                self.condition_dict['PI1'] = round(centers[upper_cluster, 0], 2)  # Current plateau
+                self.condition_dict['PI2'] = round(centers[lower_cluster, 0], 2)
+                self.condition_dict['PV1'] = round(centers[upper_cluster, 1], 2)  # Voltage plateau
+                self.condition_dict['PV2'] = round(centers[lower_cluster, 1], 2)
+                self.condition_dict['PT1'] = round(np.mean(t1_values), 5) if t1_values else 0
+                self.condition_dict['PT2'] = round(np.mean(t2_values), 5) if t2_values else 0
 
     def get_rolling_mean(self):
         return self.all_rolling_means    
