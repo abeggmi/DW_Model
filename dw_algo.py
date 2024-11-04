@@ -704,14 +704,12 @@ class DW_Algorithm:
         if condition_dict['AON'] == 1 and (self.chunks_processed - self.ASATime) > 300 and condition_dict['PT1'] == 0 and pulsing == 1:
             self.CurrentMeanArray.append(self.meanCurrent[-1])
             # Collect data until PulsCurrentBuffer and PulsVoltageBuffer reach the desired size
-            print('PULSE: Stage 1', len(self.PulsCurrentBuffer))
             if len(self.PulsCurrentBuffer) < 100000:
                 self.PulsCurrentBuffer.extend(current_data)
                 self.PulsVoltageBuffer.extend(voltage_data)
             
             # Perform K-means clustering once buffer has enough data
             if len(self.PulsCurrentBuffer) >= 100000:
-                print('PULSE: Stage 3')
                 
                 # Combine current and voltage data into a 2D array for simultaneous K-means clustering
                 combined_data = np.column_stack((self.PulsCurrentBuffer[-100000:], self.PulsVoltageBuffer[-100000:]))
