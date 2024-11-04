@@ -115,6 +115,8 @@ class DW_Algorithm:
         self.Z_axis_State = None
         self.Z_axis_b_values = np.array([])
         self.calibration_times = 0
+        self.Z_axis_b = np.array([])
+        self.AVC_Touch = 0
         
         # Orbital Localisation
         self.orbLoc = []
@@ -335,7 +337,7 @@ class DW_Algorithm:
             heat_input = (self.meanVoltage[-1] * self.meanCurrent[-1]) / valid_velocity
             self.heat_input_list.append(heat_input)
         else:
-            self.heat_input_list.append(np.nan) # If velocity is invalid (NaN), set heat input to NaN
+            self.heat_input_list.append(0) # If velocity is invalid (NaN), set heat input to NaN
         #print(self.heat_input_list[-1], self.meanVoltage[-1], self.meanCurrent[-1], valid_velocity)
 
 
@@ -487,31 +489,41 @@ class DW_Algorithm:
         elif self.condition_dict['AON'] == 1 and self.meanVoltage[-1] < 0.1 and self.condition_dict['POL'] == 0:
             self.condition_dict['POL'] = 2    
     
-    def process_z_axis_data(self, z_axis_buffer):
+    def process_z_axis_data(self, z_axis_buffer, voltage_data):
         z_data_chunk = np.array(z_axis_buffer)  
         
         if self.Z_axis_min is None: #self.Al_min is the constant b in the equation y=a*x+b. If we don't have that number, only y=a*x is saved
             self.Z_axis_calib = np.append(self.Z_axis_calib, 0)
         else:          
-            self.Z_axis_calib = np.append(self.Z_axis_calib, z_data_chunk - self.Z_axis_min)
-                    
+            self.Z_axis_calib = np.append(self.Z_axis_calib, z_data_chunk - self.Z_axis_b[-1])
+                                
         if self.Z_axis_State is None and self.condition_dict['ASA'] == 1:
             self.Z_axis_State = "Listening"
 
         elif self.Z_axis_State == "Listening":
             self.ZCalib = np.append(self.ZCalib, z_data_chunk)  #self.Calib is a list of sensor data from the beginning of the peak until AON, used to determine the calibration constant b afterwards.
+            below_10_indices = np.where(voltage_data < 10)[0]
+            if below_10_indices.size > 0 and len(self.Z_axis_b) == 0:
+                first_index_below_10 = below_10_indices[0]
+                z_axis_index = ((first_index_below_10 // 100))
+                self.Z_axis_b = np.append(self.Z_axis_b, z_axis_buffer[z_axis_index])
+
             if self.condition_dict['ASA'] == 1 and self.condition_dict['AON'] == 1:
                 self.calibration_times += 1
                 if self.calibration_times == 120:
                     self.Z_axis_State = "Calib"
 
         elif self.Z_axis_State == "Calib":
-            #print(len(self.Z_axis_calib))
-            self.Z_axis_min = np.min(self.ZCalib)  #self.Al_min is the constant b of the ecuation y= a*x + b
+            window_size = 11
+            poly_order = 3
+            self.ZCalib = savgol_filter(self.Z_axis_calib, window_size, poly_order) #Savitzky-Golay filter to avoid outliers
+            self.Z_axis_min = np.min(self.Z_axis_calib)  #self.Al_min is the constant b of the ecuation y= a*x + b
             self.Z_axis_State = "Running"
-            self.Z_axis_b_values = np.append(self.Z_axis_b_values, self.Z_axis_min)
+            self.Z_axis_b_values = np.append(self.Z_axis_b_values, self.Z_axis_b[-1])
+            self.AVC_Touch = np.abs(self.Z_axis_b[-1] - self.Z_axis_min)
             if len(self.Z_axis_b_values) == 1: #we storage all the b values for further calculations. Additionally works as a calibration counter, to apply the calibration for all the previous data only in the first peak. 
-                self.Z_axis_calib = self.Z_axis_calib - self.Z_axis_min  #We take the raw signal multiplied by the slope y=a*x and add b (calibration constant) to all previuos array indices.
+                self.Z_axis_calib = self.Z_axis_calib - self.Z_axis_b[-1]  #We take the raw signal multiplied by the slope y=a*x and add b (calibration constant) to all previuos array indices.
+
 
 
     def turbulence(self, voltage_data, current_data, condition_dict):              
@@ -698,7 +710,8 @@ class DW_Algorithm:
             
             # Perform K-means clustering once buffer has enough data
             if len(self.PulsCurrentBuffer) >= 100000:
-                                
+                #print('PULSE: Stage 3')
+                
                 # Combine current and voltage data into a 2D array for simultaneous K-means clustering
                 combined_data = np.column_stack((self.PulsCurrentBuffer[-100000:], self.PulsVoltageBuffer[-100000:]))
                 kmeans = KMeans(n_clusters=2, random_state=0).fit(combined_data)
@@ -828,6 +841,8 @@ class DW_Algorithm:
         self.Z_axis_State = None
         self.Z_axis_b_values = np.array([])
         self.calibration_times = 0
+        self.Z_axis_b = np.array([])
+        self.AVC_Touch = 0
 
         # Velocity
         self.last_step_index = -1
@@ -844,6 +859,8 @@ class DW_Algorithm:
         self.Z_axis_State = None
         self.Z_axis_b_values = np.array([])
         self.calibration_times = 0
+        self.Z_axis_b = np.array([])
+        self.AVC_Touch = 0
         
 
         
