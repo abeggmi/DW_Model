@@ -197,7 +197,7 @@ class DW_Algorithm:
         self.acdc(current_buffer, condition_dict)
         self.polarity(voltage_buffer, condition_dict)
         #self.arc_voltage(voltage_buffer, current_buffer, condition_dict)
-        self.process_z_axis_data(z_axis_buffer)
+        self.process_z_axis_data(z_axis_buffer, voltage_buffer)
         self.gas_coverage()
         self.gas_flow_rate()
         self.arc_start_quality(voltage_buffer, condition_dict)
