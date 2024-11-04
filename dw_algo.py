@@ -555,7 +555,7 @@ class DW_Algorithm:
     def turbulencePulse(self, voltage_data, current_data, condition_dict):       
         # rolling mean, rolling max, rolling min berechnen
         # threshold setzen       self.ASATime = self.chunks_processed   
-        if self.condition_dict['AON'] == 1 and self.meanVoltageAbs[-1] > 4 and self.meanCurrentAbs[-1] > 15 and self.chunks_processed - self.ASATime > 250:# and self.condition_dict['AUA'] == 0:
+        if self.condition_dict['AON'] == 1 and self.meanVoltageAbs[-1] > 4 and self.meanCurrentAbs[-1] > 30 and self.chunks_processed - self.ASATime > 250:# and self.condition_dict['AUA'] == 0:
             
             latest_mean = np.mean(self.meanVoltage[-10:])
             latest_range = np.max(self.meanVoltage[-10:])
@@ -700,13 +700,13 @@ class DW_Algorithm:
     def pulsingV2(self, voltage_data, current_data, condition_dict):
         pulsing = 1 if np.max(self.meanCurrentAbs[-10:]) - np.min(self.meanCurrentAbs[-10:]) > 5 and condition_dict['IMO'] == 1 else 0
 
-        if condition_dict['AON'] == 1 and (self.chunks_processed - self.ASATime) > 150 and condition_dict['PT1'] == 0 and pulsing == 1:
+        if condition_dict['AON'] == 1 and (self.chunks_processed - self.ASATime) > 300 and condition_dict['PT1'] == 0 and pulsing == 1:
             self.CurrentMeanArray.append(self.meanCurrent[-1])
             
             # Collect data until PulsCurrentBuffer and PulsVoltageBuffer reach the desired size
             if len(self.PulsCurrentBuffer) < 100000:
-                self.PulsCurrentBuffer.extend(self.CurrentDownsaple)
-                self.PulsVoltageBuffer.extend(self.VoltageDownsaple)
+                self.PulsCurrentBuffer.extend(current_data)
+                self.PulsVoltageBuffer.extend(voltage_data)
             
             # Perform K-means clustering once buffer has enough data
             if len(self.PulsCurrentBuffer) >= 100000:
