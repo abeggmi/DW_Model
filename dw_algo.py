@@ -516,8 +516,8 @@ class DW_Algorithm:
         elif self.Z_axis_State == "Calib":
             window_size = 11
             poly_order = 3
-            self.ZCalib = savgol_filter(self.Z_axis_calib, window_size, poly_order) #Savitzky-Golay filter to avoid outliers
-            self.Z_axis_min = np.min(self.Z_axis_calib)  #self.Al_min is the constant b of the ecuation y= a*x + b
+            self.ZCalib = savgol_filter(self.ZCalib, window_size, poly_order) #Savitzky-Golay filter to avoid outliers
+            self.Z_axis_min = np.min(self.ZCalib)  #self.Al_min is the constant b of the ecuation y= a*x + b
             self.Z_axis_State = "Running"
             self.Z_axis_b_values = np.append(self.Z_axis_b_values, self.Z_axis_b[-1])
             self.AVC_Touch = np.abs(self.Z_axis_b[-1] - self.Z_axis_min)
