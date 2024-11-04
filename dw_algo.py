@@ -738,12 +738,6 @@ class DW_Algorithm:
                         t2 = np.sum(period_labels == lower_cluster) * 0.000025
                         t2_values.append(t2)
 
-                for i in range(0, len(transitions) - 1, 2):
-                    period_labels = labels[transitions[i]:transitions[i + 1]] if (i + 1) < len(transitions) else []
-                    t1 = np.sum(period_labels == upper_cluster) * 0.000025
-                    t2 = np.sum(period_labels == lower_cluster) * 0.000025
-                    t1_values.append(t1)
-                    t2_values.append(t2)
                 
                 # Set PI1, PI2, PV1, and PV2 from combined centers
                 self.condition_dict['PI1'] = round(centers[upper_cluster, 0], 2)  # Current plateau
