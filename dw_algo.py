@@ -710,7 +710,6 @@ class DW_Algorithm:
             
             # Perform K-means clustering once buffer has enough data
             if len(self.PulsCurrentBuffer) >= 100000:
-                #print('PULSE: Stage 3')
                 
                 # Combine current and voltage data into a 2D array for simultaneous K-means clustering
                 combined_data = np.column_stack((self.PulsCurrentBuffer[-100000:], self.PulsVoltageBuffer[-100000:]))
