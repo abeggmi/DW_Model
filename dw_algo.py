@@ -196,7 +196,7 @@ class DW_Algorithm:
         self.arc_start_failure()
         self.acdc(current_buffer, condition_dict)
         self.polarity(voltage_buffer, condition_dict)
-        self.arc_voltage(voltage_buffer, current_buffer, condition_dict)
+        #self.arc_voltage(voltage_buffer, current_buffer, condition_dict)
         self.process_z_axis_data(z_axis_buffer, voltage_buffer)
         self.gas_coverage()
         self.gas_flow_rate()
@@ -279,6 +279,7 @@ class DW_Algorithm:
                     self.Loc.append(self.Loc[-1]) # No crossing detected, append the last value again        
         if self.mean_dist_value == 0:
             self.Loc.append(0)
+            
         #print(self.meanToothrack[-1], self.mean_dist_value)
 
 
@@ -702,7 +703,6 @@ class DW_Algorithm:
 
         if condition_dict['AON'] == 1 and (self.chunks_processed - self.ASATime) > 300 and condition_dict['PT1'] == 0 and pulsing == 1:
             self.CurrentMeanArray.append(self.meanCurrent[-1])
-            
             # Collect data until PulsCurrentBuffer and PulsVoltageBuffer reach the desired size
             if len(self.PulsCurrentBuffer) < 100000:
                 self.PulsCurrentBuffer.extend(current_data)
@@ -727,6 +727,15 @@ class DW_Algorithm:
                 # Calculate t1 and t2 values based on cluster transitions
                 transitions = np.where(np.diff(labels) != 0)[0] + 1
                 t1_values, t2_values = [], []
+
+                for i in range(len(transitions) - 1):
+                    period_labels = labels[transitions[i]:transitions[i + 1]]
+                    if i % 2 == 0:  # Even index -> t1 interval (upper plateau)
+                        t1 = np.sum(period_labels == upper_cluster) * 0.000025
+                        t1_values.append(t1)
+                    else:  # Odd index -> t2 interval (lower plateau)
+                        t2 = np.sum(period_labels == lower_cluster) * 0.000025
+                        t2_values.append(t2)
 
                 for i in range(0, len(transitions) - 1, 2):
                     period_labels = labels[transitions[i]:transitions[i + 1]] if (i + 1) < len(transitions) else []
