@@ -343,7 +343,7 @@ class DW_Algorithm:
             heat_input = (self.meanVoltage[-1] * self.meanCurrent[-1]) / valid_velocity
             self.heat_input_list.append(heat_input)
         else:
-            self.heat_input_list.append(0) # If velocity is invalid (NaN), set heat input to NaN
+            self.heat_input_list.append(0) # If velocity is invalid , set heat input to 0
         #print(self.heat_input_list[-1], self.meanVoltage[-1], self.meanCurrent[-1], valid_velocity)
 
 
@@ -742,12 +742,6 @@ class DW_Algorithm:
                         t2 = np.sum(period_labels == lower_cluster) * 0.000025
                         t2_values.append(t2)
 
-                for i in range(0, len(transitions) - 1, 2):
-                    period_labels = labels[transitions[i]:transitions[i + 1]] if (i + 1) < len(transitions) else []
-                    t1 = np.sum(period_labels == upper_cluster) * 0.000025
-                    t2 = np.sum(period_labels == lower_cluster) * 0.000025
-                    t1_values.append(t1)
-                    t2_values.append(t2)
                 
                 # Set PI1, PI2, PV1, and PV2 from combined centers
                 self.condition_dict['PI1'] = round(centers[upper_cluster, 0], 2)  # Current plateau
@@ -756,6 +750,7 @@ class DW_Algorithm:
                 self.condition_dict['PV2'] = round(centers[lower_cluster, 1], 2)
                 self.condition_dict['PT1'] = round(np.mean(t1_values), 5) if t1_values else 0
                 self.condition_dict['PT2'] = round(np.mean(t2_values), 5) if t2_values else 0
+
 
     def get_rolling_mean(self):
         return self.all_rolling_means    
