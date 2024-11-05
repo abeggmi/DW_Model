@@ -199,7 +199,7 @@ class DW_Algorithm:
         #self.arc_voltage(voltage_buffer, current_buffer, condition_dict)
         self.process_z_axis_data(z_axis_buffer, voltage_buffer)
         self.gas_coverage()
-        self.gas_flow_rate()
+        #self.gas_flow_rate()
         self.arc_start_quality(voltage_buffer, condition_dict)
         #self.turbulence(voltage_buffer, current_buffer, condition_dict)
         self.turbulencePulse(voltage_buffer, current_buffer, condition_dict)
@@ -279,7 +279,10 @@ class DW_Algorithm:
                     self.Loc.append(self.Loc[-1]) # No crossing detected, append the last value again        
         if self.mean_dist_value == 0:
             self.Loc.append(0)
-            
+        if len(self.movement_status) > 0 and self.movement_status[-1] == 1 and self.Loc[-1] == 0:
+            self.position_status = 1    # 1 = Acquire
+        else:
+            self.position_status = 0    
         #print(self.meanToothrack[-1], self.mean_dist_value)
 
 
@@ -312,7 +315,10 @@ class DW_Algorithm:
                 self.velocity_list.append(0)  # No data to hold on to
             else:
                 self.velocity_list.append(self.velocity_list[-1])  # Hold the last valid velocity
-
+        if len(self.movement_status) > 0 and self.movement_status[-1] == 1 and self.velocity_list[-1] == 0:
+            self.velocity_status = 1    # 1 = Acquire
+        else:
+            self.velocity_status = 0
                     
      
 
