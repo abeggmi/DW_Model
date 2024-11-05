@@ -88,6 +88,8 @@ class DW_Algorithm:
         self.num_samples = None
         self.movement_status = []
         self.meanToothrack = []
+        self.position_status = 0
+        self.velocity_status=0
 
         # Velocity
         self.last_step_index = -1
