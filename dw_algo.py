@@ -27,6 +27,7 @@ class DW_Algorithm:
         self.VoltageDownsaple = None
         self.CurrentDownsaple = None
         self.chunks_processed = 0
+        self.chunks_processed_loc = 0
         self.ArcAttemptTrack = []
         self.VoltageStd = []
         self.maxVoltageValue = []
@@ -90,6 +91,7 @@ class DW_Algorithm:
         self.meanToothrack = []
         self.position_status = 0
         self.velocity_status=0
+        self.position_change = 0
 
         # Velocity
         self.last_step_index = -1
@@ -175,7 +177,7 @@ class DW_Algorithm:
     
     def time_ticker(self):
         self.chunks_processed += 1
-
+        self.chunks_processed_loc += 1
 
     def check_conditions(self):
         voltage_buffer = np.array(self.voltage_buffer)
@@ -259,10 +261,9 @@ class DW_Algorithm:
                 fft_test = np.fft.fft(init_pos_buffer)
                 self.mean_dist_value = np.real(fft_test[0]) / len(init_pos_buffer)
 
-
                 mean_crossings = np.where(np.diff(np.signbit(self.init_pos_buffer - self.mean_dist_value)))   
                 initial_distance = len(mean_crossings[0]) * 1.25  # 1.25 mm per crossing
-                self.Loc.append(initial_distance)
+                self.Loc.append(initial_distance+self.Loc[-1])
                 self.positionFlag = 1  
     
             # Second phase: When self.mean_dist_value is not 0 and positionFlag is 1
@@ -271,6 +272,7 @@ class DW_Algorithm:
                 accumulated_data = np.append(self.init_pos_buffer[-20:], toothrack_buffer)
                 mean_crossings = np.where(np.diff(np.signbit(accumulated_data - self.mean_dist_value)))[0]               
                 minTresholdDistance = 5
+                #print(len(mean_crossings) > 0)
                 if len(mean_crossings) > 0:   #Avoid that fluctuations are counted as crossings
                     if all(value == self.Loc[-1] for value in self.Loc[-minTresholdDistance:]): # Check if there's a non-zero entry in the last minTresholdDistance entries                              
                         new_distance = self.Loc[-1] + 1.25  # Valid crossing detected, add 1.25 to the last value
@@ -280,49 +282,96 @@ class DW_Algorithm:
                 else:                    
                     self.Loc.append(self.Loc[-1]) # No crossing detected, append the last value again        
         if self.mean_dist_value == 0:
-            self.Loc.append(0)
+            if len(self.Loc) == 0 or self.Loc[-1] == 0:
+                    self.Loc.append(0)
+            else:
+                self.Loc.append(self.Loc[-1])
+
+        if self.condition_dict['AON'] == 0 and self.mean_dist_value != 0:
+            self.Loc.append(self.Loc[-1])
+        
         if len(self.movement_status) > 0 and self.movement_status[-1] == 1 and self.Loc[-1] == 0:
             self.position_status = 1    # 1 = Acquire
         else:
             self.position_status = 0    
-        #print(self.meanToothrack[-1], self.mean_dist_value)
+            
+        #print(self.chunks_processed_loc, self.Loc[-1], self.last_step_index)
+        #print(self.chunks_processed_loc,self.meanToothrack[-1], self.Loc[-1])
+        #print(self.chunks_processed_loc,self.meanToothrack[-1], self.Loc[-1], self.last_step_index, len(self.Loc))
+        
 
 
     def local_velocity(self):
-            
-        if len(self.movement_status) > 0 and self.movement_status[-1] == 0:
-            # Append 0 to the velocity list if movement status indicates no movement
-            self.velocity_list.append(0)
-            return  # Exit the function early
-        
-        if len(self.Loc) > 2 and self.Loc[-2] != self.Loc[-1] and self.Loc[-1] != 0:    # If the last 2 positions are different (and is not 0), calculate the velocity
-            time_interval = (self.chunks_processed - self.last_step_index) * 25 / 1000
-            position_change = self.Loc[-1] - self.Loc[self.last_step_index]
-            new_velocity = position_change / time_interval
-            
-            # If there is a valid velocity in the list, average the new velocity with the last one
-            if len(self.velocity_list) > 0:
-                last_velocity = self.velocity_list[-1]                
-                if last_velocity == 0:
-                    self.velocity_list.append(new_velocity)
-                else:                    
-                    averaged_velocity = (new_velocity + last_velocity) / 2
-                    self.velocity_list.append(averaged_velocity)
-            else:                
-                self.velocity_list.append(new_velocity)            
-            # Update the last step index to the current processed chunk
-            self.last_step_index = self.chunks_processed
-        else:                                                                           # If the last two positions are the same keep the velocity. If the last was a 0, keep the 0. 
-            if len(self.velocity_list) == 0:
-                self.velocity_list.append(0)  # No data to hold on to
-            else:
-                self.velocity_list.append(self.velocity_list[-1])  # Hold the last valid velocity
-        if len(self.movement_status) > 0 and self.movement_status[-1] == 1 and self.velocity_list[-1] == 0:
-            self.velocity_status = 1    # 1 = Acquire
-        else:
-            self.velocity_status = 0
+            """
+            Calculate and update the local velocity based on movement status and location data.
+
+            This method updates `self.velocity_list` and `self.velocity_status` by calculating the velocity
+            using information about the weldhead position and the movement status. It handles cases where there's movement, no movement,
+            and when averaging is required.
+
+            Returns:
+                None
+
+            Side Effects:
+                - Updates `self.velocity_list` with the new velocity.
+                - Updates `self.velocity_status` based on movement and velocity data.
+            """
                     
-     
+            # Check if movement has stopped
+            if len(self.movement_status) > 0 and self.movement_status[-1] == 0:
+                # Append 0 to the velocity list if movement status indicates no movement
+                self.velocity_list.append(0)
+                self.velocity_status = 0
+                return  # Early exit since there's no movement
+
+            # Check if we have enough location data to calculate velocity
+            if len(self.Loc) > 2 and self.Loc[-2] != self.Loc[-1] and self.Loc[-1] != 0:
+                # Calculate the time interval
+                time_interval = (self.chunks_processed_loc - self.last_step_index) * 25 / 1000  # Convert to seconds
+
+                # Safeguard against division by zero
+                if time_interval == 0:
+                    self.velocity_list.append(0)
+                    self.velocity_status = 0
+                    return
+
+                # Calculate the position change and new velocity
+                self.position_change = self.Loc[-1] - self.Loc[-2]
+                new_velocity = self.position_change / time_interval
+
+                if self.last_step_index != -1:
+                    if len(self.velocity_list) > 0:
+                        last_velocity = self.velocity_list[-1]
+                        if last_velocity == 0:
+                            # Do not average; append the new velocity directly
+                            self.velocity_list.append(new_velocity)
+                        else:
+                            # Average the new velocity with the last velocity
+                            averaged_velocity = (new_velocity + last_velocity) / 2
+                            self.velocity_list.append(averaged_velocity)
+                    else:
+                        # velocity_list is empty; append the new velocity
+                        self.velocity_list.append(new_velocity)
+                else:
+                    # last_step_index is -1; append 0 to velocity_list
+                    self.velocity_list.append(0)
+
+                # Update the last step index to the current processed chunk
+                self.last_step_index = self.chunks_processed_loc
+            else:
+                # If the last two positions are the same, keep the last velocity
+                if len(self.velocity_list) == 0:
+                    self.velocity_list.append(0)  # No previous velocity; append 0
+                else:
+                    self.velocity_list.append(self.velocity_list[-1])  # Append the last known velocity
+
+            # Update the velocity status based on movement status and current velocity
+            if len(self.movement_status) > 0 and self.movement_status[-1] == 1 and self.velocity_list[-1] == 0:
+                self.velocity_status = 1  # Acquire
+            else:
+                self.velocity_status = 0
+
+
 
     def weldhead_movement_detection(self, threshold_trend=0.5):
         if len(self.meanToothrack) >= 5:         
@@ -400,8 +449,15 @@ class DW_Algorithm:
             self.mean_current = None
             self.PulsingZeroCrossing = []
             self.CurrentMeanArray = []
+            self.mean_dist_value = 0
+            self.last_step_index = -1
             self.PulsCurrentBuffer = []
             self.Z_axis_State = None
+            self.init_pos_buffer = []
+            self.positionFlag = 0
+            self.period_time_detrended = 0
+            self.positionFlagCollect = 0
+
             self.ZCalib = np.array([])
             keys_to_reset = ['AON', 'ASM', 'ASA', 'ASL', 'ASF', 'AST', 'TUR', 'AUA', 'GFR', 'GCI', 'ASQ', 'PT1', 'PT2', 'PI1', 'PI2']
             for key in keys_to_reset:
