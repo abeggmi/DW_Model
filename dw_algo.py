@@ -78,6 +78,7 @@ class DW_Algorithm:
         self.hasProcessedVoltages = False
         self.PulsCrossingUpwardsVoltage = []
         self.PulsCrossingDownwardsVoltage = []        
+        self.kmeansFlag = 0
         
         # Position
         self.init_pos_buffer = []
@@ -765,7 +766,7 @@ class DW_Algorithm:
     def pulsingV2(self, voltage_data, current_data, condition_dict):
         pulsing = 1 if np.max(self.meanCurrentAbs[-10:]) - np.min(self.meanCurrentAbs[-10:]) > 5 and condition_dict['IMO'] == 1 else 0
 
-        if condition_dict['AON'] == 1 and (self.chunks_processed - self.ASATime) > 300 and condition_dict['PT1'] == 0 and pulsing == 1:
+        if condition_dict['AON'] == 1 and (self.chunks_processed - self.ASATime) > 300 and self.kmeansFlag == 0 and pulsing == 1:
             self.CurrentMeanArray.append(self.meanCurrent[-1])
             # Collect data until PulsCurrentBuffer and PulsVoltageBuffer reach the desired size
             if len(self.PulsCurrentBuffer) < 100000:
@@ -808,7 +809,7 @@ class DW_Algorithm:
                 self.condition_dict['PV2'] = round(centers[lower_cluster, 1], 2)
                 self.condition_dict['PT1'] = round(np.mean(t1_values), 5) if t1_values else 0
                 self.condition_dict['PT2'] = round(np.mean(t2_values), 5) if t2_values else 0
-
+                self.kmeansFlag = 1
 
     def get_rolling_mean(self):
         return self.all_rolling_means    
