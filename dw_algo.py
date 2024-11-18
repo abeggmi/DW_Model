@@ -458,6 +458,7 @@ class DW_Algorithm:
             self.positionFlag = 0
             self.period_time_detrended = 0
             self.positionFlagCollect = 0
+            self.kmeansFlag = 0
 
             self.ZCalib = np.array([])
             keys_to_reset = ['AON', 'ASM', 'ASA', 'ASL', 'ASF', 'AST', 'TUR', 'AUA', 'GFR', 'GCI', 'ASQ', 'PT1', 'PT2', 'PI1', 'PI2']
@@ -803,12 +804,12 @@ class DW_Algorithm:
 
                 
                 # Set PI1, PI2, PV1, and PV2 from combined centers
-                self.condition_dict['PI1'] = round(centers[upper_cluster, 0], 2)  # Current plateau
-                self.condition_dict['PI2'] = round(centers[lower_cluster, 0], 2)
-                self.condition_dict['PV1'] = round(centers[upper_cluster, 1], 2)  # Voltage plateau
-                self.condition_dict['PV2'] = round(centers[lower_cluster, 1], 2)
-                self.condition_dict['PT1'] = round(np.mean(t1_values), 5) if t1_values else 0
-                self.condition_dict['PT2'] = round(np.mean(t2_values), 5) if t2_values else 0
+                self.condition_dict['PI1'] = float(round(centers[upper_cluster, 0], 2))  # Current plateau
+                self.condition_dict['PI2'] = float(round(centers[lower_cluster, 0], 2))
+                self.condition_dict['PV1'] = float(round(centers[upper_cluster, 1], 2))  # Voltage plateau
+                self.condition_dict['PV2'] = float(round(centers[lower_cluster, 1], 2))
+                self.condition_dict['PT1'] = float(round(np.mean(t1_values), 5) if t1_values else 0)
+                self.condition_dict['PT2'] = float(round(np.mean(t2_values), 5) if t2_values else 0)
                 self.kmeansFlag = 1
 
     def get_rolling_mean(self):
@@ -881,6 +882,7 @@ class DW_Algorithm:
         self.hasProcessedVoltages = False
         self.PulsCrossingUpwardsVoltage = []
         self.PulsCrossingDownwardsVoltage = []
+        self.kmeansFlag = 0
         
         # Position
         self.init_pos_buffer = []
