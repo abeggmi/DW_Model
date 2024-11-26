@@ -6,7 +6,7 @@ from scipy.fft import fft, fftfreq
 from scipy.signal import detrend
 from sklearn.cluster import KMeans
 
-
+###TEST
 class DW_Algorithm:
     def __init__(self, buffer_size=1000):
         self.buffer_size = buffer_size
