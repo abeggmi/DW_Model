@@ -5,18 +5,14 @@ from scipy.signal import savgol_filter
 from scipy.fft import fft, fftfreq
 from scipy.signal import detrend
 from sklearn.cluster import KMeans
+from DW_Model.data_handler import DataHandler
+from DW_Model.position_tracker import PositionTracker
 
 ###TEST
 class DW_Algorithm:
     def __init__(self, buffer_size=4000):
-        self.buffer_size = buffer_size
-        self.voltage_buffer = deque(maxlen=buffer_size)
-        self.current_buffer = deque(maxlen=buffer_size)    
-        self.toothrack_buffer = deque(maxlen=10)    
-        self.z_axis_buffer = deque(maxlen=10)
-        self.orb_voltage_buffer = deque(maxlen=buffer_size)
-        self.orb_switch_buffer = deque(maxlen=10)  # Adjusted for different sampling rate
-        self.orb_tacho_buffer = deque(maxlen=10)        
+        self.data_handler = DataHandler(buffer_size)
+        self.position_tracker = PositionTracker() 
        
         #Global Metrics
         self.meanVoltage = []
@@ -131,30 +127,24 @@ class DW_Algorithm:
         self.stats_dict = {}
 
 
-    def run(self, voltage_data=None, current_data=None, toothrack_buffer=None, z_axis_buffer=None, orb_voltage_data=None, orb_switch_data=None, orb_tacho_data=None):
+    def run(self, voltage_data=None, current_data=None, toothrack_data=None, z_axis_data=None,
+            orb_voltage_data=None, orb_switch_data=None, orb_tacho_data=None):
       
-        for v, i in zip(voltage_data, current_data):
-            self.voltage_buffer.append(v)
-            self.current_buffer.append(i)
-
-            for os in zip(toothrack_buffer):
-                self.toothrack_buffer.append(os)
-
-            for z in zip(z_axis_buffer):
-                self.z_axis_buffer.append(z)       
-
-        if orb_voltage_data is not None:
-            for ov in orb_voltage_data:
-                self.orb_voltage_buffer.append(ov)
-
-        if orb_switch_data is not None and orb_tacho_data is not None:
-            for os, ot in zip(orb_switch_data, orb_tacho_data):
-                self.orb_switch_buffer.append(os)
-                self.orb_tacho_buffer.append(ot)
-            self.tacho_selfcalibration(self.orb_tacho_buffer, self.orb_switch_buffer)
-            self.orb_localisation(self.orb_tacho_buffer, self.orb_switch_buffer)
+        # Update data buffers using DataHandler
+        self.data_handler.update_buffers(
+            voltage_data=voltage_data,
+            current_data=current_data,
+            toothrack_data=toothrack_data,
+            z_axis_data=z_axis_data,
+            orb_voltage_data=orb_voltage_data,
+            orb_switch_data=orb_switch_data,
+            orb_tacho_data=orb_tacho_data
+        )
         
         self.time_ticker()
+        self.position_tracker.position(toothrack_data, self.condition_dict)
+        self.position_tracker.local_velocity()
+        self.position_tracker.weldhead_movement_detection(self.meanToothrack, threshold_trend=0.5)
         self.check_conditions()
         return self.condition_dict
     
@@ -181,13 +171,15 @@ class DW_Algorithm:
         self.chunks_processed_loc += 1
 
     def check_conditions(self):
-        voltage_buffer = np.array(self.voltage_buffer)
-        current_buffer = np.array(self.current_buffer)
-        toothrack_buffer = np.array(self.toothrack_buffer)
-        orb_voltage_buffer = np.array(self.orb_voltage_buffer)
-        orb_tacho_buffer = np.array(self.orb_tacho_buffer)
-        orb_switch_buffer = np.array(self.orb_switch_buffer)
-        z_axis_buffer = np.array(self.z_axis_buffer)
+        # Access data from DataHandler
+        voltage_buffer = np.array(self.data_handler.voltage_buffer)
+        current_buffer = np.array(self.data_handler.current_buffer)
+        toothrack_buffer = np.array(self.data_handler.toothrack_buffer)
+        orb_voltage_buffer = np.array(self.data_handler.orb_voltage_buffer)
+        orb_tacho_buffer = np.array(self.data_handler.orb_tacho_buffer)
+        orb_switch_buffer = np.array(self.data_handler.orb_switch_buffer)
+        z_axis_buffer = np.array(self.data_handler.z_axis_buffer)
+
         self.call_conditions(voltage_buffer, current_buffer, toothrack_buffer, z_axis_buffer, orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer, self.condition_dict)
 
 
@@ -211,9 +203,6 @@ class DW_Algorithm:
         self.arc_off(voltage_buffer[-1000:], condition_dict)
         #self.pulsing(voltage_buffer, current_buffer[-1000:], condition_dict)
         self.pulsingV2(voltage_buffer, current_buffer, condition_dict)
-        self.position(toothrack_buffer)        
-        self.local_velocity()
-        self.weldhead_movement_detection()
         self.heat_input()
         #self.get_rolling_mean()
 
@@ -246,144 +235,7 @@ class DW_Algorithm:
         
         #print(self.meanCurrent[-1],self.meanCurrentAbs[-1],self.meanVoltage[-1],self.meanVoltageAbs[-1])
 
-        
-    def position(self, toothrack_buffer):                
-        
-        if self.condition_dict['AON'] == 1:
-            toothrack_buffer = np.array(toothrack_buffer)
-            self.init_pos_buffer = np.append(self.init_pos_buffer, toothrack_buffer)  # Append new data to init_pos_buffer                
-            #self.all_rolling_means.append(toothrack_buffer)       
-            # First phase: Collect data to calculate the mean value of the sinusoidal signal
-            if len(self.init_pos_buffer) >= 3000  and self.positionFlag == 0 and self.positionFlagCollect == 0:
-                self.positionFlagCollect = 1
-                
-            if self.positionFlagCollect == 1 and self.positionFlag != 1:  
-                init_pos_buffer = np.array(self.init_pos_buffer)
-                fft_test = np.fft.fft(init_pos_buffer)
-                self.mean_dist_value = np.real(fft_test[0]) / len(init_pos_buffer)
-
-                mean_crossings = np.where(np.diff(np.signbit(self.init_pos_buffer - self.mean_dist_value)))   
-                initial_distance = len(mean_crossings[0]) * 1.25  # 1.25 mm per crossing
-                self.Loc.append(initial_distance+self.Loc[-1])
-                self.positionFlag = 1  
-    
-            # Second phase: When self.mean_dist_value is not 0 and positionFlag is 1
-            if self.mean_dist_value != 0 and self.positionFlag == 1:
-                # Accumulate more data points before checking for crossings
-                accumulated_data = np.append(self.init_pos_buffer[-20:], toothrack_buffer)
-                mean_crossings = np.where(np.diff(np.signbit(accumulated_data - self.mean_dist_value)))[0]               
-                minTresholdDistance = 5
-                #print(len(mean_crossings) > 0)
-                if len(mean_crossings) > 0:   #Avoid that fluctuations are counted as crossings
-                    if all(value == self.Loc[-1] for value in self.Loc[-minTresholdDistance:]): # Check if there's a non-zero entry in the last minTresholdDistance entries                              
-                        new_distance = self.Loc[-1] + 1.25  # Valid crossing detected, add 1.25 to the last value
-                        self.Loc.append(new_distance)
-                    else:                        
-                        self.Loc.append(self.Loc[-1]) # No valid crossing detected, append the last value again
-                else:                    
-                    self.Loc.append(self.Loc[-1]) # No crossing detected, append the last value again        
-        if self.mean_dist_value == 0:
-            if len(self.Loc) == 0 or self.Loc[-1] == 0:
-                    self.Loc.append(0)
-            else:
-                self.Loc.append(self.Loc[-1])
-
-        if self.condition_dict['AON'] == 0 and self.mean_dist_value != 0:
-            self.Loc.append(self.Loc[-1])
-        
-        if len(self.movement_status) > 0 and self.movement_status[-1] == 1 and self.Loc[-1] == 0:
-            self.position_status = 1    # 1 = Acquire
-        else:
-            self.position_status = 0    
-            
-        #print(self.chunks_processed_loc, self.Loc[-1], self.last_step_index)
-        #print(self.chunks_processed_loc,self.meanToothrack[-1], self.Loc[-1])
-        #print(self.chunks_processed_loc,self.meanToothrack[-1], self.Loc[-1], self.last_step_index, len(self.Loc))
-        
-
-
-    def local_velocity(self):
-            """
-            Calculate and update the local velocity based on movement status and location data.
-
-            This method updates `self.velocity_list` and `self.velocity_status` by calculating the velocity
-            using information about the weldhead position and the movement status. It handles cases where there's movement, no movement,
-            and when averaging is required.
-
-            Returns:
-                None
-
-            Side Effects:
-                - Updates `self.velocity_list` with the new velocity.
-                - Updates `self.velocity_status` based on movement and velocity data.
-            """
-                    
-            # Check if movement has stopped
-            if len(self.movement_status) > 0 and self.movement_status[-1] == 0:
-                # Append 0 to the velocity list if movement status indicates no movement
-                self.velocity_list.append(0)
-                self.velocity_status = 0
-                return  # Early exit since there's no movement
-
-            # Check if we have enough location data to calculate velocity
-            if len(self.Loc) > 2 and self.Loc[-2] != self.Loc[-1] and self.Loc[-1] != 0:
-                # Calculate the time interval
-                time_interval = (self.chunks_processed_loc - self.last_step_index) * 25 / 1000  # Convert to seconds
-
-                # Safeguard against division by zero
-                if time_interval == 0:
-                    self.velocity_list.append(0)
-                    self.velocity_status = 0
-                    return
-
-                # Calculate the position change and new velocity
-                self.position_change = self.Loc[-1] - self.Loc[-2]
-                new_velocity = self.position_change / time_interval
-
-                if self.last_step_index != -1:
-                    if len(self.velocity_list) > 0:
-                        last_velocity = self.velocity_list[-1]
-                        if last_velocity == 0:
-                            # Do not average; append the new velocity directly
-                            self.velocity_list.append(new_velocity)
-                        else:
-                            # Average the new velocity with the last velocity
-                            averaged_velocity = (new_velocity + last_velocity) / 2
-                            self.velocity_list.append(averaged_velocity)
-                    else:
-                        # velocity_list is empty; append the new velocity
-                        self.velocity_list.append(new_velocity)
-                else:
-                    # last_step_index is -1; append 0 to velocity_list
-                    self.velocity_list.append(0)
-
-                # Update the last step index to the current processed chunk
-                self.last_step_index = self.chunks_processed_loc
-            else:
-                # If the last two positions are the same, keep the last velocity
-                if len(self.velocity_list) == 0:
-                    self.velocity_list.append(0)  # No previous velocity; append 0
-                else:
-                    self.velocity_list.append(self.velocity_list[-1])  # Append the last known velocity
-
-            # Update the velocity status based on movement status and current velocity
-            if len(self.movement_status) > 0 and self.movement_status[-1] == 1 and self.velocity_list[-1] == 0:
-                self.velocity_status = 1  # Acquire
-            else:
-                self.velocity_status = 0
-
-
-
-    def weldhead_movement_detection(self, threshold_trend=0.5):
-        if len(self.meanToothrack) >= 5:         
-            last_5_means = np.array(self.meanToothrack[-5:])    
-            slopes = np.abs(np.diff(last_5_means))        
-            mean_slope = np.mean(slopes)           
-            if mean_slope > threshold_trend:
-                self.movement_status.append(1)
-            else:
-                self.movement_status.append(0)     
-            #print(self.velocity_list[-1], self.Loc[-1], self.movement_status[-1]) 
+  
 
     def heat_input(self):
         valid_velocity = next((v for v in reversed(self.velocity_list) if not np.isnan(v)), np.nan)
@@ -815,9 +667,10 @@ class DW_Algorithm:
 
     def pulsingV2(self, voltage_data, current_data, condition_dict):
         # Parameters
-        eps_current = 0.05  # Threshold for detecting flat regions in current
+        eps_current = 0.025  # Threshold for detecting flat regions in current
         eps_voltage = 0.05  # Threshold for detecting flat regions in voltage
-        denoise_length = 7  # Length of the blur filter for smoothing
+        slope_current = 0.01
+        denoise_length = 30  # Length of the blur filter for smoothing
         downsampling_factor = 2  # Downsampling factor for voltage data
 
         # Define blur filter
@@ -843,12 +696,14 @@ class DW_Algorithm:
                 sampling_interval = 0.000025
 
               # Detect crossings
-                above_thresh = current_buffer > thresh
+                above_thresh = current_buffer > self.thresh
                 crossings = np.diff(above_thresh.astype(int))
 
                 # Identify indices of rising and falling edges
                 rising_indices = np.where(crossings == 1)[0] + 1  # Crossing from below to above threshold
                 falling_indices = np.where(crossings == -1)[0] + 1  # Crossing from above to below threshold
+
+                #print(rising_indices, falling_indices)
 
                 # Handle the case where the signal starts above threshold
                 if above_thresh[0]:
@@ -877,7 +732,7 @@ class DW_Algorithm:
                 # Compute PT1 and PT2
                 PT1 = downsampling_factor*np.mean(high_durations_seconds) if len(high_durations_seconds) > 0 else 0
                 PT2 = downsampling_factor*np.mean(low_durations_seconds) if len(low_durations_seconds) > 0 else 0
-
+                #print(PT1,PT2)
                 # Update condition_dict
                 self.condition_dict['PT1'] = float(round(PT1, 5))
                 self.condition_dict['PT2'] = float(round(PT2, 5))
@@ -956,38 +811,18 @@ class DW_Algorithm:
 
                 PV2 = np.mean(PV2_segment) if PV2_segment else 0
 
-                # Find where current crosses the threshold to calculate PT1 and PT2
-                above_thresh = current_buffer > thresh
-                crossings = np.diff(above_thresh.astype(int))
-                crossing_indices = np.where(crossings != 0)[0]
-
-                # Ensure there are enough crossings
-                if len(crossing_indices) >= 2:
-                    durations = np.diff(crossing_indices)
-                    sampling_interval = 0.000025  # Assuming 40kHz sampling rate
-                    durations_in_seconds = durations * sampling_interval
-                    states = above_thresh[crossing_indices[:-1]]
-                    high_durations = durations_in_seconds[states]
-                    low_durations = durations_in_seconds[~states]
-                    PT1 = np.mean(high_durations) if len(high_durations) > 0 else 0
-                    PT2 = np.mean(low_durations) if len(low_durations) > 0 else 0
-                else:
-                    PT1 = 0
-                    PT2 = 0
+             
 
                 # Update condition_dict
                 self.condition_dict['PI1'] = float(round(PI1, 2))
                 self.condition_dict['PI2'] = float(round(PI2, 2))
                 self.condition_dict['PV1'] = float(round(PV1, 2))
                 self.condition_dict['PV2'] = float(round(PV2, 2))
-                self.condition_dict['PT1'] = float(round(PT1, 5))
-                self.condition_dict['PT2'] = float(round(PT2, 5))
 
                 # Set flag to indicate that parameters have been computed
                 self.kmeansFlag = 1
 
         elif self.kmeansFlag == 1:
-            pass
             # State 2: Running Mode
             # Downsample the data
             current_data_downsampled = current_data[::1]
@@ -1007,8 +842,10 @@ class DW_Algorithm:
             # Process current_high to calculate PI1
             if len(current_high) >= denoise_length:
                 c_denoised = np.convolve(current_high, blur_filter, 'valid')
-                c_second_derivative = np.gradient(np.gradient(c_denoised))
-                mask_flat = np.abs(c_second_derivative) < eps_current
+                c_first_derivative = np.gradient(c_denoised)
+                c_second_derivative = np.gradient(c_first_derivative)
+                # Create mask for flat regions based on first and second derivatives
+                mask_flat = (np.abs(c_first_derivative) < slope_current) & (np.abs(c_second_derivative) < eps_current)
                 plateau_values = c_denoised[mask_flat]
                 PI1 = np.mean(plateau_values) if len(plateau_values) > 0 else self.condition_dict['PI1']
             else:
@@ -1070,11 +907,10 @@ class DW_Algorithm:
 
             
     def reset(self):
-        self.voltage_buffer = deque(maxlen=self.buffer_size)
-        self.current_buffer = deque(maxlen=self.buffer_size)        
-        self.orb_voltage_buffer = deque(maxlen=self.buffer_size)
-        self.orb_switch_buffer = deque(maxlen=10)  # Adjusted for different sampling rate
-        self.orb_tacho_buffer = deque(maxlen=10)  # Adjusted for different sampling rate
+        # Reset data buffers
+        self.data_handler.reset()
+        self.position_tracker.reset()
+
 
         #Global Metrics
         self.meanVoltage = []
