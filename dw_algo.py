@@ -8,7 +8,7 @@ from sklearn.cluster import KMeans
 
 ###TEST
 class DW_Algorithm:
-    def __init__(self, buffer_size=1000):
+    def __init__(self, buffer_size=4000):
         self.buffer_size = buffer_size
         self.voltage_buffer = deque(maxlen=buffer_size)
         self.current_buffer = deque(maxlen=buffer_size)    
@@ -16,9 +16,8 @@ class DW_Algorithm:
         self.z_axis_buffer = deque(maxlen=10)
         self.orb_voltage_buffer = deque(maxlen=buffer_size)
         self.orb_switch_buffer = deque(maxlen=10)  # Adjusted for different sampling rate
-        self.orb_tacho_buffer = deque(maxlen=10)
-        
-        
+        self.orb_tacho_buffer = deque(maxlen=10)        
+       
         #Global Metrics
         self.meanVoltage = []
         self.meanVoltageAbs = []
@@ -79,6 +78,7 @@ class DW_Algorithm:
         self.PulsCrossingUpwardsVoltage = []
         self.PulsCrossingDownwardsVoltage = []        
         self.kmeansFlag = 0
+        self.thresh = 0
         
         # Position
         self.init_pos_buffer = []
@@ -194,22 +194,22 @@ class DW_Algorithm:
     def call_conditions(self, voltage_buffer, current_buffer, toothrack_buffer, z_axis_buffer, orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer, condition_dict):
         """Check conditions."""
         # self.time_ticker()
-        self.update_metrics(voltage_buffer, current_buffer,orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer, toothrack_buffer)  
-        self.arc_start_attempt(voltage_buffer, condition_dict)
-        self.arc_on(voltage_buffer, condition_dict)
-        self.arc_stable(voltage_buffer, condition_dict)
+        self.update_metrics(voltage_buffer[-1000:], current_buffer[-1000:],orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer, toothrack_buffer)  
+        self.arc_start_attempt(voltage_buffer[-1000:], condition_dict)
+        self.arc_on(voltage_buffer[-1000:], condition_dict)
+        self.arc_stable(voltage_buffer[-1000:], condition_dict)
         self.arc_start_failure()
-        self.acdc(current_buffer, condition_dict)
-        self.polarity(voltage_buffer, condition_dict)
-        #self.arc_voltage(voltage_buffer, current_buffer, condition_dict)
-        self.process_z_axis_data(z_axis_buffer, voltage_buffer)
+        self.acdc(current_buffer[-1000:], condition_dict)
+        self.polarity(voltage_buffer[-1000:], condition_dict)
+        #self.arc_voltage(voltage_buffer, current_buffer[-1000:], condition_dict)
+        self.process_z_axis_data(z_axis_buffer, voltage_buffer[-1000:])
         self.gas_coverage()
         #self.gas_flow_rate()
-        self.arc_start_quality(voltage_buffer, condition_dict)
-        #self.turbulence(voltage_buffer, current_buffer, condition_dict)
-        self.turbulencePulse(voltage_buffer, current_buffer, condition_dict)
-        self.arc_off(voltage_buffer, condition_dict)
-        #self.pulsing(voltage_buffer, current_buffer, condition_dict)
+        self.arc_start_quality(voltage_buffer[-1000:], condition_dict)
+        #self.turbulence(voltage_buffer, current_buffer[-1000:], condition_dict)
+        self.turbulencePulse(voltage_buffer[-1000:], current_buffer[-1000:], condition_dict)
+        self.arc_off(voltage_buffer[-1000:], condition_dict)
+        #self.pulsing(voltage_buffer, current_buffer[-1000:], condition_dict)
         self.pulsingV2(voltage_buffer, current_buffer, condition_dict)
         self.position(toothrack_buffer)        
         self.local_velocity()
@@ -218,7 +218,7 @@ class DW_Algorithm:
         #self.get_rolling_mean()
 
 
-    def update_metrics(self, voltage_data, current_data,orb_tacho_data, orb_switch_data, orb_voltage_data, toothrack_buffer):       
+    def update_metrics(self, voltage_data, current_data,orb_tacho_data, orb_switch_data, orb_voltage_data, toothrack_buffer):  
         voltage_chunk = voltage_data[-1000:]#[::10]
         current_chunk = current_data[-1000:]#[::10]
                 
@@ -541,8 +541,8 @@ class DW_Algorithm:
         return False    
             
     def acdc(self, current_data, condition_dict):   
-        checkPos = np.any(current_data[-1000:] > 0.1)
-        checkNeg = np.any(current_data[-1000:] < -0.1)
+        checkPos = np.any(current_data > 0.1)
+        checkNeg = np.any(current_data < -0.1)
         self.CurrentSign.append(int(checkPos and checkNeg))
         if self.condition_dict['AON'] == 1 and len(self.CurrentSign) > 5 and sum(self.CurrentSign[-5:]) >= 1 and self.condition_dict['IMO'] == 0:
             self.condition_dict['IMO'] = 2   #AC
@@ -707,7 +707,7 @@ class DW_Algorithm:
                     self.PulsCrossingUpwards.extend(crossing_upwards)
                 # Extend PulsCrossingDownwards only if crossing_downwards is not empty
                 if crossing_downwards.size > 0:
-                    self.PulsCrossingDownwards.extend(crossing_downwards)
+                    self.PulsCrossingDownwards.extend(crossing_downwards) 
                 
                 crossings = np.where(condition_upwards | condition_downwards)[0] + 1
                 crossings += self.chunks_processed * 1000
@@ -764,53 +764,304 @@ class DW_Algorithm:
                 self.hasProcessedVoltages = True  # Set the flag to True after processing
 
 
+
+    def pulsingV3(self, voltage_data, current_data, condition_dict):
+            pulsing = 1 if np.max(self.meanCurrentAbs[-10:]) - np.min(self.meanCurrentAbs[-10:]) > 5 and condition_dict['IMO'] == 1 else 0
+
+            if condition_dict['AON'] == 1 and (self.chunks_processed - self.ASATime) > 300 and self.kmeansFlag == 0 and pulsing == 1:
+                self.CurrentMeanArray.append(self.meanCurrent[-1])
+                # Collect data until PulsCurrentBuffer and PulsVoltageBuffer reach the desired size
+                if len(self.PulsCurrentBuffer) < 100000:
+                    self.PulsCurrentBuffer.extend(current_data)
+                    self.PulsVoltageBuffer.extend(voltage_data)
+                
+                # Perform K-means clustering once buffer has enough data
+                if len(self.PulsCurrentBuffer) >= 100000:
+                    
+                    # Combine current and voltage data into a 2D array for simultaneous K-means clustering
+                    combined_data = np.column_stack((self.PulsCurrentBuffer[-100000:], self.PulsVoltageBuffer[-100000:]))
+                    kmeans = KMeans(n_clusters=2, random_state=0).fit(combined_data)
+                    centers = kmeans.cluster_centers_
+                    labels = kmeans.labels_
+                    
+                    # Determine which center is upper plateau and which is lower, based on current values
+                    if centers[0, 0] > centers[1, 0]:  # Comparing the current component
+                        upper_cluster, lower_cluster = 0, 1
+                    else:
+                        upper_cluster, lower_cluster = 1, 0
+                    
+                    # Calculate t1 and t2 values based on cluster transitions
+                    transitions = np.where(np.diff(labels) != 0)[0] + 1
+                    t1_values, t2_values = [], []
+
+                    for i in range(len(transitions) - 1):
+                        period_labels = labels[transitions[i]:transitions[i + 1]]
+                        if i % 2 == 0:  # Even index -> t1 interval (upper plateau)
+                            t1 = np.sum(period_labels == upper_cluster) * 0.000025
+                            t1_values.append(t1)
+                        else:  # Odd index -> t2 interval (lower plateau)
+                            t2 = np.sum(period_labels == lower_cluster) * 0.000025
+                            t2_values.append(t2)
+
+                    
+                    # Set PI1, PI2, PV1, and PV2 from combined centers
+                    self.condition_dict['PI1'] = float(round(centers[upper_cluster, 0], 2))  # Current plateau
+                    self.condition_dict['PI2'] = float(round(centers[lower_cluster, 0], 2))
+                    self.condition_dict['PV1'] = float(round(centers[upper_cluster, 1], 2))  # Voltage plateau
+                    self.condition_dict['PV2'] = float(round(centers[lower_cluster, 1], 2))
+                    self.condition_dict['PT1'] = float(round(np.mean(t1_values), 5) if t1_values else 0)
+                    self.condition_dict['PT2'] = float(round(np.mean(t2_values), 5) if t2_values else 0)
+                    self.kmeansFlag = 1
+
     def pulsingV2(self, voltage_data, current_data, condition_dict):
+        # Parameters
+        eps_current = 0.05  # Threshold for detecting flat regions in current
+        eps_voltage = 0.05  # Threshold for detecting flat regions in voltage
+        denoise_length = 7  # Length of the blur filter for smoothing
+        downsampling_factor = 2  # Downsampling factor for voltage data
+
+        # Define blur filter
+        blur_filter = np.ones(denoise_length) / denoise_length
+
+        # State 1: Listening (Buffering)
         pulsing = 1 if np.max(self.meanCurrentAbs[-10:]) - np.min(self.meanCurrentAbs[-10:]) > 5 and condition_dict['IMO'] == 1 else 0
-
+        
         if condition_dict['AON'] == 1 and (self.chunks_processed - self.ASATime) > 300 and self.kmeansFlag == 0 and pulsing == 1:
-            self.CurrentMeanArray.append(self.meanCurrent[-1])
-            # Collect data until PulsCurrentBuffer and PulsVoltageBuffer reach the desired size
-            if len(self.PulsCurrentBuffer) < 100000:
-                self.PulsCurrentBuffer.extend(current_data)
-                self.PulsVoltageBuffer.extend(voltage_data)
-            
-            # Perform K-means clustering once buffer has enough data
-            if len(self.PulsCurrentBuffer) >= 100000:
-                
-                # Combine current and voltage data into a 2D array for simultaneous K-means clustering
-                combined_data = np.column_stack((self.PulsCurrentBuffer[-100000:], self.PulsVoltageBuffer[-100000:]))
-                kmeans = KMeans(n_clusters=2, random_state=0).fit(combined_data)
-                centers = kmeans.cluster_centers_
-                labels = kmeans.labels_
-                
-                # Determine which center is upper plateau and which is lower, based on current values
-                if centers[0, 0] > centers[1, 0]:  # Comparing the current component
-                    upper_cluster, lower_cluster = 0, 1
+            # Append current_data and voltage_data to buffers
+            self.PulsCurrentBuffer.extend(current_data[-1000:])
+            self.PulsVoltageBuffer.extend(voltage_data[-1000:])
+
+            # Check if buffer has enough data
+            if len(self.PulsCurrentBuffer) >= 50000 and self.kmeansFlag == 0:
+                # Extract the last 100000 data points
+                current_buffer = np.array(self.PulsCurrentBuffer[-100000:][::downsampling_factor])
+                voltage_buffer = np.array(self.PulsVoltageBuffer[-100000:][::downsampling_factor])
+
+                # Compute threshold for current
+                thresh = np.mean(current_buffer)
+                self.thresh = thresh  # Store thresh for running mode
+                sampling_interval = 0.000025
+
+              # Detect crossings
+                above_thresh = current_buffer > thresh
+                crossings = np.diff(above_thresh.astype(int))
+
+                # Identify indices of rising and falling edges
+                rising_indices = np.where(crossings == 1)[0] + 1  # Crossing from below to above threshold
+                falling_indices = np.where(crossings == -1)[0] + 1  # Crossing from above to below threshold
+
+                # Handle the case where the signal starts above threshold
+                if above_thresh[0]:
+                    rising_indices = np.insert(rising_indices, 0, 0)
+
+                # Handle the case where the signal ends above threshold
+                if above_thresh[-1]:
+                    falling_indices = np.append(falling_indices, len(above_thresh) - 1)
+
+                # Ensure rising and falling edges are paired
+                min_length = min(len(rising_indices), len(falling_indices))
+                rising_indices = rising_indices[:min_length]
+                falling_indices = falling_indices[:min_length]
+
+                # Calculate high durations (PT1)
+                high_durations_samples = falling_indices - rising_indices
+                high_durations_seconds = high_durations_samples * sampling_interval
+
+                # Calculate low durations (PT2)
+                if len(falling_indices) > 1:
+                    low_durations_samples = rising_indices[1:] - falling_indices[:-1]
+                    low_durations_seconds = low_durations_samples * sampling_interval
                 else:
-                    upper_cluster, lower_cluster = 1, 0
-                
-                # Calculate t1 and t2 values based on cluster transitions
-                transitions = np.where(np.diff(labels) != 0)[0] + 1
-                t1_values, t2_values = [], []
+                    low_durations_seconds = np.array([])
+                    
+                # Compute PT1 and PT2
+                PT1 = downsampling_factor*np.mean(high_durations_seconds) if len(high_durations_seconds) > 0 else 0
+                PT2 = downsampling_factor*np.mean(low_durations_seconds) if len(low_durations_seconds) > 0 else 0
 
-                for i in range(len(transitions) - 1):
-                    period_labels = labels[transitions[i]:transitions[i + 1]]
-                    if i % 2 == 0:  # Even index -> t1 interval (upper plateau)
-                        t1 = np.sum(period_labels == upper_cluster) * 0.000025
-                        t1_values.append(t1)
-                    else:  # Odd index -> t2 interval (lower plateau)
-                        t2 = np.sum(period_labels == lower_cluster) * 0.000025
-                        t2_values.append(t2)
+                # Update condition_dict
+                self.condition_dict['PT1'] = float(round(PT1, 5))
+                self.condition_dict['PT2'] = float(round(PT2, 5))
 
-                
-                # Set PI1, PI2, PV1, and PV2 from combined centers
-                self.condition_dict['PI1'] = float(round(centers[upper_cluster, 0], 2))  # Current plateau
-                self.condition_dict['PI2'] = float(round(centers[lower_cluster, 0], 2))
-                self.condition_dict['PV1'] = float(round(centers[upper_cluster, 1], 2))  # Voltage plateau
-                self.condition_dict['PV2'] = float(round(centers[lower_cluster, 1], 2))
-                self.condition_dict['PT1'] = float(round(np.mean(t1_values), 5) if t1_values else 0)
-                self.condition_dict['PT2'] = float(round(np.mean(t2_values), 5) if t2_values else 0)
+                # Create mask where current data is above the threshold
+                mask = current_buffer > thresh
+
+                # Segment data into high and low pulses
+                current_high = self.separate_regions(current_buffer, mask)
+                current_low = self.separate_regions(current_buffer, ~mask)
+
+                voltage_high = self.separate_regions(voltage_buffer, mask)
+                voltage_low = self.separate_regions(voltage_buffer, ~mask)
+
+                # Process current_high segments to calculate PI1
+                PI1_segment = []
+                for c in current_high:
+                    if len(c) >= denoise_length:
+                        # Denoise the segment
+                        c_denoised = np.convolve(c, blur_filter, 'valid')
+                        # Calculate second derivative
+                        c_second_derivative = np.gradient(np.gradient(c_denoised))
+                        # Create mask for flat regions
+                        mask_flat = np.abs(c_second_derivative) < eps_current
+                        # Select plateau values
+                        plateau_values = c_denoised[mask_flat]
+                        if len(plateau_values) > 0:
+                            PI1_segment.append(np.mean(plateau_values))
+                    else:
+                        PI1_segment.append(np.mean(c))
+
+                PI1 = np.mean(PI1_segment) if PI1_segment else thresh
+
+                # Process current_low segments to calculate PI2
+                PI2_segment = []
+                for c in current_low:
+                    if len(c) >= denoise_length:
+                        c_denoised = np.convolve(c, blur_filter, 'valid')
+                        c_second_derivative = np.gradient(np.gradient(c_denoised))
+                        mask_flat = np.abs(c_second_derivative) < eps_current
+                        plateau_values = c_denoised[mask_flat]
+                        if len(plateau_values) > 0:
+                            PI2_segment.append(np.mean(plateau_values))
+                    else:
+                        PI2_segment.append(np.mean(c))
+
+                PI2 = np.mean(PI2_segment) if PI2_segment else thresh
+
+                # Process voltage_high segments to calculate PV1
+                PV1_segment = []
+                for v in voltage_high:
+                    if len(v) >= denoise_length:
+                        v_denoised = np.convolve(v, blur_filter, 'valid')
+                        v_second_derivative = np.gradient(np.gradient(v_denoised))
+                        mask_flat = np.abs(v_second_derivative) < eps_voltage
+                        plateau_values = v_denoised[mask_flat]
+                        if len(plateau_values) > 0:
+                            PV1_segment.append(np.mean(plateau_values))
+                    else:
+                        PV1_segment.append(np.mean(v))
+
+                PV1 = np.mean(PV1_segment) if PV1_segment else 0
+
+                # Process voltage_low segments to calculate PV2
+                PV2_segment = []
+                for v in voltage_low:
+                    if len(v) >= denoise_length:
+                        v_denoised = np.convolve(v, blur_filter, 'valid')
+                        v_second_derivative = np.gradient(np.gradient(v_denoised))
+                        mask_flat = np.abs(v_second_derivative) < eps_voltage
+                        plateau_values = v_denoised[mask_flat]
+                        if len(plateau_values) > 0:
+                            PV2_segment.append(np.mean(plateau_values))
+                    else:
+                        PV2_segment.append(np.mean(v))
+
+                PV2 = np.mean(PV2_segment) if PV2_segment else 0
+
+                # Find where current crosses the threshold to calculate PT1 and PT2
+                above_thresh = current_buffer > thresh
+                crossings = np.diff(above_thresh.astype(int))
+                crossing_indices = np.where(crossings != 0)[0]
+
+                # Ensure there are enough crossings
+                if len(crossing_indices) >= 2:
+                    durations = np.diff(crossing_indices)
+                    sampling_interval = 0.000025  # Assuming 40kHz sampling rate
+                    durations_in_seconds = durations * sampling_interval
+                    states = above_thresh[crossing_indices[:-1]]
+                    high_durations = durations_in_seconds[states]
+                    low_durations = durations_in_seconds[~states]
+                    PT1 = np.mean(high_durations) if len(high_durations) > 0 else 0
+                    PT2 = np.mean(low_durations) if len(low_durations) > 0 else 0
+                else:
+                    PT1 = 0
+                    PT2 = 0
+
+                # Update condition_dict
+                self.condition_dict['PI1'] = float(round(PI1, 2))
+                self.condition_dict['PI2'] = float(round(PI2, 2))
+                self.condition_dict['PV1'] = float(round(PV1, 2))
+                self.condition_dict['PV2'] = float(round(PV2, 2))
+                self.condition_dict['PT1'] = float(round(PT1, 5))
+                self.condition_dict['PT2'] = float(round(PT2, 5))
+
+                # Set flag to indicate that parameters have been computed
                 self.kmeansFlag = 1
+
+        elif self.kmeansFlag == 1:
+            pass
+            # State 2: Running Mode
+            # Downsample the data
+            current_data_downsampled = current_data[::1]
+            voltage_data_downsampled = voltage_data[::1]
+
+            # Use self.thresh to determine high or low
+            above_thresh = np.array(current_data_downsampled) > self.thresh
+
+            # Separate data into high and low based on above_thresh
+            current_high = current_data_downsampled[above_thresh]
+            current_low = current_data_downsampled[~above_thresh]
+
+            voltage_high = voltage_data_downsampled[above_thresh]
+            voltage_low = voltage_data_downsampled[~above_thresh]
+
+
+            # Process current_high to calculate PI1
+            if len(current_high) >= denoise_length:
+                c_denoised = np.convolve(current_high, blur_filter, 'valid')
+                c_second_derivative = np.gradient(np.gradient(c_denoised))
+                mask_flat = np.abs(c_second_derivative) < eps_current
+                plateau_values = c_denoised[mask_flat]
+                PI1 = np.mean(plateau_values) if len(plateau_values) > 0 else self.condition_dict['PI1']
+            else:
+                PI1 = self.condition_dict['PI1']
+
+            # Process current_low to calculate PI2
+            if len(current_low) >= denoise_length:
+                c_denoised = np.convolve(current_low, blur_filter, 'valid')
+                c_second_derivative = np.gradient(np.gradient(c_denoised))
+                mask_flat = np.abs(c_second_derivative) < eps_current
+                plateau_values = c_denoised[mask_flat]
+                PI2 = np.mean(plateau_values) if len(plateau_values) > 0 else self.condition_dict['PI2']
+            else:
+                PI2 = self.condition_dict['PI2']
+
+
+            # Process voltage_high to calculate PV1
+            if len(voltage_high) >= denoise_length:
+                v_denoised = np.convolve(voltage_high, blur_filter, 'valid')
+                v_second_derivative = np.gradient(np.gradient(v_denoised))
+                mask_flat = np.abs(v_second_derivative) < eps_voltage
+                plateau_values = v_denoised[mask_flat]
+                PV1 = np.mean(plateau_values) if len(plateau_values) > 0 else self.condition_dict['PV1']
+            else:
+                PV1 = self.condition_dict['PV1']
+
+            # Process voltage_low to calculate PV2
+            if len(voltage_low) >= denoise_length:
+                v_denoised = np.convolve(voltage_low, blur_filter, 'valid')
+                v_second_derivative = np.gradient(np.gradient(v_denoised))
+                mask_flat = np.abs(v_second_derivative) < eps_voltage
+                plateau_values = v_denoised[mask_flat]
+                PV2 = np.mean(plateau_values) if len(plateau_values) > 0 else self.condition_dict['PV2']
+            else:
+                PV2 = self.condition_dict['PV2']
+
+            # Update condition_dict
+            self.condition_dict['PI1'] = float(round(PI1, 2))
+            self.condition_dict['PI2'] = float(round(PI2, 2))
+            self.condition_dict['PV1'] = float(round(PV1, 2))
+            self.condition_dict['PV2'] = float(round(PV2, 2))
+
+        else:
+            pass
+
+    # Helper function (if not already defined)
+    def separate_regions(self, data_array, mask):
+        m0 = np.concatenate(([False], mask, [False]))
+        idx = np.flatnonzero(m0[1:] != m0[:-1])
+        return [data_array[idx[i]:idx[i+1]] for i in range(0, len(idx), 2)]
+
+
+
 
     def get_rolling_mean(self):
         return self.all_rolling_means    
