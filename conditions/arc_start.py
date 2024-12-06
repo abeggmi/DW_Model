@@ -114,7 +114,6 @@ def arc_start_quality(self, voltage_data):
             self.state = "listening_descendingFlank"
             arc_start_quality(self, voltage_data)
             return
-<<<<<<< HEAD
 
 # State 2: Listening for the descending voltage flank
     if self.state == "listening_descendingFlank":        
@@ -123,12 +122,6 @@ def arc_start_quality(self, voltage_data):
         if below_35_indices.size > 0:
             print('State 2')
             #Convert relative indices to absolute indices
-=======
-    
-    if self.state == "listening_descendingFlank": 
-        below_35_indices = np.where(voltage_data < 35)[0]
-        if below_35_indices.size > 0:
->>>>>>> 0d3099f787adb541007b621e07e690833a9872f7
             valid_indices = (self.chunks_processed-1) * len(voltage_data) + below_35_indices
             #Include only indices after the ignition
             valid_indices = valid_indices[valid_indices > self.ind_asq]
