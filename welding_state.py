@@ -5,10 +5,10 @@ class WeldingStateMachine:
         self.current_state = 'Preflow'
         # Define stage conditions and associated condition functions
         self.stage_conditions = {
-            'Preflow': ['arc_start_attempt', 'turbulencePulse','gas_coverage', 'arc_start_quality'],
-            'Arc Start Phase': ['arc_on', 'arc_start_quality', 'arc_start_failure', 'turbulencePulse','gas_coverage', 'arc_stable', 'arc_off', 'acdc', 'polarity'],
-            'Welding': ['arc_on', 'arc_stable','arc_voltage', 'arc_start_failure', 'arc_off', 'acdc', 'polarity', 'pulsingV2', 'turbulencePulse','gas_coverage', 'heat_input'],
-            # Add other states if needed
+            'Preflow': ['arc_start_attempt', 'arc_start_quality','heat_input'],
+            'Arc Start Phase': ['arc_on', 'arc_start_quality', 'arc_start_failure', 'turbulencePulse','heat_input','gas_coverage', 'arc_stable', 'arc_off', 'acdc', 'polarity', 'pulsing'],
+            'Welding': ['arc_on', 'arc_stable', 'arc_start_failure', 'arc_off','heat_input', 'acdc', 'polarity', 'pulsing', 'turbulencePulse','gas_coverage', 'heat_input'],
+            
         }
         # Additional attributes if needed
         self.state_entry_time = None  # For handling timeouts
