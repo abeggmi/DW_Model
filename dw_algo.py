@@ -1,19 +1,39 @@
 from collections import deque
 import numpy as np
 import bisect
-from scipy.signal import savgol_filter
-from scipy.fft import fft, fftfreq
-from scipy.signal import detrend
 from sklearn.cluster import KMeans
+
 from DW_Model.data_handler import DataHandler
 from DW_Model.position_tracker import PositionTracker
+from DW_Model.welding_state import WeldingStateMachine
 
-###TEST
+from DW_Model.conditions import arc_start, arc_stability
+#arc_start.arc_start_attempt(...)
+
+
 class DW_Algorithm:
     def __init__(self, buffer_size=4000):
         self.data_handler = DataHandler(buffer_size)
         self.position_tracker = PositionTracker() 
+        self.state_machine = WeldingStateMachine()
        
+
+        self.condition_functions = {
+            'arc_start_attempt': arc_start.arc_start_attempt,
+            'arc_on': arc_start.arc_on,
+            'arc_start_quality': arc_start.arc_start_quality,
+            'arc_stable': arc_stability.arc_stable,
+            'arc_voltage': arc_stability.arc_voltage
+            #'arc_stable': arc_stability.arc_stable,
+            # Add other functions as needed
+        }
+
+
+
+
+        #State Machine
+        self.time_elapsed = 0
+
         #Global Metrics
         self.meanVoltage = []
         self.meanVoltageAbs = []
@@ -26,13 +46,18 @@ class DW_Algorithm:
         self.ArcAttemptTrack = []
         self.VoltageStd = []
         self.maxVoltageValue = []
-        self.minVoltageValue = []
+        self.minVoltageValue = []        
+        self.meanToothrack = []
         
-        #Arc On
-        self.ArcOnCriteria = []        
         #Arc Start 
         self.ASA_Criteria = []  
         self.ASATime = 0
+
+        #Arc On
+        self.ArcOnCriteria = []        
+        #Arc Start 
+        #self.ASA_Criteria = []  
+        #self.ASATime = 0
         #Arc Start Time        
         self.StartTime = 0        
         self.HFStartDetect = 0        
@@ -75,49 +100,10 @@ class DW_Algorithm:
         self.PulsCrossingDownwardsVoltage = []        
         self.kmeansFlag = 0
         self.thresh = 0
-        
-        # Position
-        self.init_pos_buffer = []
-        self.positionFlag = 0
-        self.mean_dist_value = 0
-        self.Loc  = []
-        self.period_time_detrended = 0
-        self.positionFlagCollect = 0
-        self.num_samples = None
-        self.movement_status = []
-        self.meanToothrack = []
-        self.position_status = 0
-        self.velocity_status=0
-        self.position_change = 0
-
-        # Velocity
-        self.last_step_index = -1
-        self.velocity_list = []
 
         # Heat Input
         self.heat_input_list = []
         
-        # Orbital Autocalibration
-        self.tacho_integral = []
-        self.tacho_switch = []
-        self.switch_off_index = []  # Initialize the last switch off index
-        self.switch_flag = 1 # 1: Switch on, 0: switch off
-        self.orbital_selfcalib = []
-        self.estimationFlag = 0
-        self.estimationChunk = []
-        self.estimateLoc = 0
-
-        
-        #Z-axis calculation
-        self.ZCalib = np.array([])
-        self.Z_axis_calib = np.array([]) 
-        self.sensor_slope = 10.4  # Calibration slope
-        self.Z_axis_min = None
-        self.Z_axis_State = None
-        self.Z_axis_b_values = np.array([])
-        self.calibration_times = 0
-        self.Z_axis_b = np.array([])
-        self.AVC_Touch = 0
         
         # Orbital Localisation
         self.orbLoc = []
@@ -142,12 +128,79 @@ class DW_Algorithm:
         )
         
         self.time_ticker()
+        self.update_metrics()  
+
+        self.voltage_buffer = np.array(self.data_handler.voltage_buffer)
+        self.current_buffer = np.array(self.data_handler.current_buffer)
+        self.toothrack_buffer = np.array(self.data_handler.toothrack_buffer)
+        self.z_axis_buffer = np.array(self.data_handler.z_axis_buffer)
+        self.orb_voltage_buffer = np.array(self.data_handler.orb_voltage_buffer)
+        self.orb_tacho_buffer = np.array(self.data_handler.orb_tacho_buffer)
+        self.orb_switch_buffer = np.array(self.data_handler.orb_switch_buffer)
+        
         self.position_tracker.position(toothrack_data, self.condition_dict)
-        self.position_tracker.local_velocity()
+        self.position_tracker.local_velocity(self.chunks_processed_loc)
         self.position_tracker.weldhead_movement_detection(self.meanToothrack, threshold_trend=0.5)
-        self.check_conditions()
+        self.position_tracker.process_z_axis_data(self.z_axis_buffer, self.voltage_buffer[-1000:], self.condition_dict)
+
+        # Get conditions to check based on current state
+        conditions_to_check = self.state_machine.get_conditions_to_check()
+
+        # Get the arguments for condition functions
+        condition_args = self.get_condition_args()
+
+        for condition_name in conditions_to_check:
+            condition_function = self.get_condition_function(condition_name)
+            if condition_function:
+                args = condition_args.get(condition_name, {})
+                # Pass self to condition functions
+                condition_function(self, **args)
+            else:
+                pass
+                #print(f"Condition {condition_name} not implemented.")
+
+        # Update state machine based on updated conditions
+        previous_state = self.state_machine.current_state
+        self.state_machine.update_state(self.condition_dict, self.time_elapsed)
+        if self.state_machine.current_state != previous_state:
+            print(f"State changed from {previous_state} to {self.state_machine.current_state}")
+            print(f"Current Condition Dict: {self.condition_dict}")
+
+        #self.check_conditions()
         return self.condition_dict
     
+
+    
+
+    def get_condition_function(self, condition_name):
+        return self.condition_functions.get(condition_name, None)
+
+
+    def get_condition_args(self):
+        return {
+            'arc_start_attempt': {
+            'voltage_buffer': self.voltage_buffer[-1000:],
+            'chunks_processed': self.chunks_processed
+        },
+            'arc_on': {},
+            'arc_stable': {},
+            'arc_voltage': {},
+            'arc_start_failure': {},  # No arguments
+            'acdc': {'current_data': self.current_buffer[-1000:]},
+            'polarity': {},
+            'arc_start_quality': {'voltage_data': self.voltage_buffer[-1000:]},
+            'turbulencePulse': {},
+            'turbulence': {},
+            'arc_off': {},
+            'pulsingV2': {
+                'voltage_data': self.voltage_buffer,
+                'current_data': self.current_buffer
+            },
+            'heat_input': {}, 
+            'gas_coverage': {}, 
+        }
+
+
     def getLoc(self):
         if (len(self.orbLoc) > 0):
             return self.orbLoc[-1]
@@ -170,75 +223,63 @@ class DW_Algorithm:
         self.chunks_processed += 1
         self.chunks_processed_loc += 1
 
-    def check_conditions(self):
-        # Access data from DataHandler
-        voltage_buffer = np.array(self.data_handler.voltage_buffer)
-        current_buffer = np.array(self.data_handler.current_buffer)
+ 
+
+
+    def update_metrics(self):
+        # Access data from data_handler
+        voltage_data = np.array(self.data_handler.voltage_buffer)
+        current_data = np.array(self.data_handler.current_buffer)
         toothrack_buffer = np.array(self.data_handler.toothrack_buffer)
-        orb_voltage_buffer = np.array(self.data_handler.orb_voltage_buffer)
-        orb_tacho_buffer = np.array(self.data_handler.orb_tacho_buffer)
-        orb_switch_buffer = np.array(self.data_handler.orb_switch_buffer)
-        z_axis_buffer = np.array(self.data_handler.z_axis_buffer)
+        # Access other data buffers if needed, e.g., orb_tacho_data, orb_switch_data, orb_voltage_data
 
-        self.call_conditions(voltage_buffer, current_buffer, toothrack_buffer, z_axis_buffer, orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer, self.condition_dict)
+        # Get the latest 1000 samples
+        voltage_chunk = voltage_data[-1000:]
+        current_chunk = current_data[-1000:]
 
-
-    def call_conditions(self, voltage_buffer, current_buffer, toothrack_buffer, z_axis_buffer, orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer, condition_dict):
-        """Check conditions."""
-        # self.time_ticker()
-        self.update_metrics(voltage_buffer[-1000:], current_buffer[-1000:],orb_tacho_buffer, orb_switch_buffer, orb_voltage_buffer, toothrack_buffer)  
-        self.arc_start_attempt(voltage_buffer[-1000:], condition_dict)
-        self.arc_on(voltage_buffer[-1000:], condition_dict)
-        self.arc_stable(voltage_buffer[-1000:], condition_dict)
-        self.arc_start_failure()
-        self.acdc(current_buffer[-1000:], condition_dict)
-        self.polarity(voltage_buffer[-1000:], condition_dict)
-        #self.arc_voltage(voltage_buffer, current_buffer[-1000:], condition_dict)
-        self.process_z_axis_data(z_axis_buffer, voltage_buffer[-1000:])
-        self.gas_coverage()
-        #self.gas_flow_rate()
-        self.arc_start_quality(voltage_buffer[-1000:], condition_dict)
-        #self.turbulence(voltage_buffer, current_buffer[-1000:], condition_dict)
-        self.turbulencePulse(voltage_buffer[-1000:], current_buffer[-1000:], condition_dict)
-        self.arc_off(voltage_buffer[-1000:], condition_dict)
-        #self.pulsing(voltage_buffer, current_buffer[-1000:], condition_dict)
-        self.pulsingV2(voltage_buffer, current_buffer, condition_dict)
-        self.heat_input()
-        #self.get_rolling_mean()
-
-
-    def update_metrics(self, voltage_data, current_data,orb_tacho_data, orb_switch_data, orb_voltage_data, toothrack_buffer):  
-        voltage_chunk = voltage_data[-1000:]#[::10]
-        current_chunk = current_data[-1000:]#[::10]
-                
         # Calculate metrics for voltage
-        self.meanVoltage.append(np.mean(voltage_chunk))
-        self.meanVoltageAbs.append(np.mean(np.abs(voltage_chunk)))
-        
-        # Calculate metrics for current
-        self.meanCurrent.append(np.mean(current_chunk))
-        self.meanCurrentAbs.append(np.mean(np.abs(current_chunk)))
-        # self.meanCurrentAbs.append(np.abs(self.meanCurrent[-1]))
-        
-        self.VoltageDownsaple = voltage_data[-1000:][::10]
-        self.CurrentDownsaple = current_data[-1000:][::10]
-        
-        self.VoltageStd.append(np.std(voltage_data[-1000:][::10]))
-        
-        self.maxVoltageValue.append(np.max(voltage_chunk))
-        self.minVoltageValue.append(np.min(voltage_chunk))
+        if voltage_chunk.size > 0:
+            self.meanVoltage.append(np.mean(voltage_chunk))
+            self.meanVoltageAbs.append(np.mean(np.abs(voltage_chunk)))
+            self.VoltageDownsaple = voltage_chunk[::10]
+            self.VoltageStd.append(np.std(voltage_chunk[::10]))
+            self.maxVoltageValue.append(np.max(voltage_chunk))
+            self.minVoltageValue.append(np.min(voltage_chunk))
+        else:
+            # Handle case when no data is available
+            self.meanVoltage.append(0)
+            self.meanVoltageAbs.append(0)
+            self.VoltageDownsaple = np.array([])
+            self.VoltageStd.append(0)
+            self.maxVoltageValue.append(0)
+            self.minVoltageValue.append(0)
 
-        self.meanToothrack.append(np.mean(toothrack_buffer))
-        
-        if self.condition_dict['ASA'] == 1:              # Append the current index to ArcAttemptTrack when ASA is set to 1
-            self.ArcAttemptTrack.append(1)              
-        
-        #print(self.meanCurrent[-1],self.meanCurrentAbs[-1],self.meanVoltage[-1],self.meanVoltageAbs[-1])
+        # Calculate metrics for current
+        if current_chunk.size > 0:
+            self.meanCurrent.append(np.mean(current_chunk))
+            self.meanCurrentAbs.append(np.mean(np.abs(current_chunk)))
+            self.CurrentDownsaple = current_chunk[::10]
+        else:
+            # Handle case when no data is available
+            self.meanCurrent.append(0)
+            self.meanCurrentAbs.append(0)
+            self.CurrentDownsaple = np.array([])
+
+        # Calculate metrics for toothrack
+        if toothrack_buffer.size > 0:
+            self.meanToothrack.append(np.mean(toothrack_buffer))
+        else:
+            self.meanToothrack.append(0)
+
+        # Update ArcAttemptTrack based on ASA condition
+        if self.condition_dict.get('ASA', 0) == 1:
+            self.ArcAttemptTrack.append(1)
+
 
   
 
     def heat_input(self):
-        valid_velocity = next((v for v in reversed(self.velocity_list) if not np.isnan(v)), np.nan)
+        valid_velocity = next((v for v in reversed(self.position_tracker.velocity_list) if not np.isnan(v)), np.nan)
 
         if np.isnan(valid_velocity):        
             return 0 
@@ -251,46 +292,20 @@ class DW_Algorithm:
         #print(self.heat_input_list[-1], self.meanVoltage[-1], self.meanCurrent[-1], valid_velocity)
 
 
-    def arc_start_attempt(self, voltage_buffer, condition_dict):
-        if condition_dict['ASA'] == 0 and condition_dict['AON'] == 0:
-            condHF = ((voltage_buffer >= 85)) | ((voltage_buffer <= -85))
-            condTS = ((voltage_buffer >= 35) & (voltage_buffer <= 80)) | ((voltage_buffer <= -35) & (voltage_buffer >= -80))              
-            sequence_length = 3
-            conv_HS = np.convolve(condHF, np.ones(sequence_length, dtype=int), 'valid')
-            conv_TS = np.convolve(condTS, np.ones(sequence_length, dtype=int), 'valid')        
-            # Check is there is a desired sequence
-            isHF = np.any(conv_HS == sequence_length)
-            isTS = np.any(conv_TS == sequence_length)
-            if isHF:
-                self.ASA_Criteria.append(2)
-                if self.ASATime == 0:
-                    self.ASATime = self.chunks_processed
-            elif isTS:
-                self.ASA_Criteria.append(1)
-                if self.ASATime == 0:
-                    self.ASATime = self.chunks_processed
-            else:
-                self.ASA_Criteria.append(0)
-            # Set flags for condition_dict 
-            if 2 in self.ASA_Criteria[-3:] and condition_dict['AON'] == 0 and condition_dict['ASA'] == 0:
-                condition_dict['ASA'] = 1
-                condition_dict['ASM'] = 1
-            elif 1 in self.ASA_Criteria[-3:] and (self.chunks_processed - self.ASATime >= 2) and condition_dict['AON'] == 0 and condition_dict['ASA'] == 0:
-                condition_dict['ASA'] = 1
-                condition_dict['ASM'] = 2                
+         
     
 
-    def arc_on(self, voltage_data, condition_dict):
-        self.ArcOnCriteria.append(3 < self.meanVoltageAbs[-1] < 35)   
-        # print(np.all(self.ArcOnCriteria[-20:]))
-        if np.all(self.ArcOnCriteria[-10:]) and self.condition_dict['ASA'] == 1 and self.condition_dict['AON'] == 0 and sum(self.ArcAttemptTrack) >= 10:
-            self.condition_dict['AON'] = 1
-            self.condition_dict['ASF'] = 0
+    #def arc_on(self):
+    #    self.ArcOnCriteria.append(3 < self.meanVoltageAbs[-1] < 35)   
+    #    # print(np.all(self.ArcOnCriteria[-20:]))
+    #    if np.all(self.ArcOnCriteria[-10:]) and self.condition_dict['ASA'] == 1 and self.condition_dict['AON'] == 0 and sum(self.ArcAttemptTrack) >= 10:
+    #        self.condition_dict['AON'] = 1
+    #        self.condition_dict['ASF'] = 0
 
 
-    def arc_off(self, voltage_data, condition_dict):
+    def arc_off(self):
         """Arc Off"""
-        if np.mean(self.meanVoltageAbs[-10:]) < 0.5 and condition_dict['AON'] == 1:
+        if np.mean(self.meanVoltageAbs[-10:]) < 0.5 and self.condition_dict['AON'] == 1:
             self.StartTime = 0
             self.ASATime = 0
             self.peak_detected = False
@@ -303,7 +318,6 @@ class DW_Algorithm:
             self.PulsingZeroCrossing = []
             self.CurrentMeanArray = []
             self.mean_dist_value = 0
-            self.last_step_index = -1
             self.PulsCurrentBuffer = []
             self.Z_axis_State = None
             self.init_pos_buffer = []
@@ -315,60 +329,11 @@ class DW_Algorithm:
             self.ZCalib = np.array([])
             keys_to_reset = ['AON', 'ASM', 'ASA', 'ASL', 'ASF', 'AST', 'TUR', 'AUA', 'GFR', 'GCI', 'ASQ', 'PT1', 'PT2', 'PI1', 'PI2']
             for key in keys_to_reset:
-                condition_dict[key] = 0    
+                self.condition_dict[key] = 0    
         
 
-    def arc_start_quality(self, voltage_data, condition_dict):
-        voltage_data = np.array(voltage_data)
-        if self.state == "listening_ignition":
-            if np.any(voltage_data > 85):
-                self.ind_asq = (self.chunks_processed-1) * len(voltage_data) + np.where(voltage_data > 85)[0][0]
-                self.state = "listening_descendingFlank"
-                self.arc_start_quality(voltage_data, condition_dict)
-                return
-        
-        if self.state == "listening_descendingFlank":            
-            below_35_indices = np.where(voltage_data < 35)[0]
-            if below_35_indices.size > 0:
-                valid_indices = (self.chunks_processed-1) * len(voltage_data) + below_35_indices
-                valid_indices = valid_indices[valid_indices > self.ind_asq]
-                if len(valid_indices) > 0:                    
-                    first_below_35_index = valid_indices[0]
-                    absolute_index = first_below_35_index
-                    self.voltage_below_35_time = absolute_index
-                    self.state = "collecting_data"
-                    self.voltage_data_accumulated = voltage_data[first_below_35_index:]
-                    start_index = first_below_35_index - (self.chunks_processed-1) * len(voltage_data)
-                    self.voltage_data_accumulated = voltage_data[start_index:]
-
-        elif self.state == "collecting_data":
-            if self.voltage_data_accumulated.size < self.samples_needed_for_roc:
-                self.voltage_data_accumulated = np.append(self.voltage_data_accumulated, voltage_data)
-            
-            if self.voltage_data_accumulated.size >= self.samples_needed_for_roc:
-                # Calculate RoC for the accumulated data
-                roc_values = np.abs(np.diff(self.voltage_data_accumulated[:self.samples_needed_for_roc]))
-                mean_roc = roc_values.mean()
-                condition_dict['ASQ'] = np.around(mean_roc, decimals=4)
-                self.rate_of_change_calculated = True
 
 
-    def arc_stable(self, voltage_data, condition_dict):
-        diff = np.diff(self.VoltageDownsaple)   #Calculate discrete differences along the dataset
-        voltage_slope = np.abs(np.mean(diff))   #
-        self.Slope_Criteria.append(voltage_slope)       
-        mean_slope = np.mean(self.Slope_Criteria[-30:])
-        if self.meanVoltage[-1] > 3 and mean_slope < self.threshold['USLP'] and self.condition_dict['ASA'] == 1 and self.condition_dict['AON'] == 1 and self.condition_dict['ASL'] == 0:
-            condition_dict['ASL'] = 1
-
-
-    def arc_voltage(self, voltage_data, current_data, condition_dict):
-        if all(voltage < 3 for voltage in self.meanVoltage[-2:]) and self.meanCurrentAbs[-1] > 15 and self.condition_dict['AON'] == 1 and self.condition_dict['AUA'] == 0 and condition_dict['IMO'] == 1:
-            condition_dict['AUA'] = 1    #Arc Voltage to low
-        elif all(voltage > 15 for voltage in self.meanVoltage[-2:]) and self.meanCurrentAbs[-1] > 15 and self.condition_dict['AON'] == 1 and self.condition_dict['AUA'] == 0 and condition_dict['IMO'] == 1:
-            condition_dict['AUA'] = 2    #Arc Voltage to high
-        elif all(3 < voltage < 15 for voltage in self.meanVoltage[-20:]) and condition_dict['IMO'] == 1:   # Voltage has to be betweeo 3 and 15 for 0.5 s. 
-            condition_dict['AUA'] = 0 
             
             
     
@@ -392,7 +357,7 @@ class DW_Algorithm:
                 return True             
         return False    
             
-    def acdc(self, current_data, condition_dict):   
+    def acdc(self, current_data):   
         checkPos = np.any(current_data > 0.1)
         checkNeg = np.any(current_data < -0.1)
         self.CurrentSign.append(int(checkPos and checkNeg))
@@ -401,50 +366,15 @@ class DW_Algorithm:
         elif self.condition_dict['AON'] == 1 and len(self.CurrentSign) > 5 and sum(self.CurrentSign[-5:]) < 1 and self.condition_dict['IMO'] == 0:
             self.condition_dict['IMO'] = 1   #DC
 
-    def polarity(self, voltage_data, condition_dict):   #NUR WENN DC, pos/neg relevant nach Arc On
+    def polarity(self):   #NUR WENN DC, pos/neg relevant nach Arc On
         if self.condition_dict['AON'] == 1 and self.meanVoltage[-1] > 0.1 and self.condition_dict['POL'] == 0:
             self.condition_dict['POL'] = 1            
         elif self.condition_dict['AON'] == 1 and self.meanVoltage[-1] < 0.1 and self.condition_dict['POL'] == 0:
             self.condition_dict['POL'] = 2    
     
-    def process_z_axis_data(self, z_axis_buffer, voltage_data):
-        z_data_chunk = np.array(z_axis_buffer)  
-        
-        if self.Z_axis_min is None: #self.Al_min is the constant b in the equation y=a*x+b. If we don't have that number, only y=a*x is saved
-            self.Z_axis_calib = np.append(self.Z_axis_calib, 0)
-        else:          
-            self.Z_axis_calib = np.append(self.Z_axis_calib, z_data_chunk - self.Z_axis_b[-1])
-                                
-        if self.Z_axis_State is None and self.condition_dict['ASA'] == 1:
-            self.Z_axis_State = "Listening"
-
-        elif self.Z_axis_State == "Listening":
-            self.ZCalib = np.append(self.ZCalib, z_data_chunk)  #self.Calib is a list of sensor data from the beginning of the peak until AON, used to determine the calibration constant b afterwards.
-            below_10_indices = np.where(voltage_data < 10)[0]
-            if below_10_indices.size > 0 and len(self.Z_axis_b) == 0:
-                first_index_below_10 = below_10_indices[0]
-                z_axis_index = ((first_index_below_10 // 100))
-                self.Z_axis_b = np.append(self.Z_axis_b, z_axis_buffer[z_axis_index])
-
-            if self.condition_dict['ASA'] == 1 and self.condition_dict['AON'] == 1:
-                self.calibration_times += 1
-                if self.calibration_times == 120:
-                    self.Z_axis_State = "Calib"
-
-        elif self.Z_axis_State == "Calib":
-            window_size = 11
-            poly_order = 3
-            self.ZCalib = savgol_filter(self.ZCalib, window_size, poly_order) #Savitzky-Golay filter to avoid outliers
-            self.Z_axis_min = np.min(self.ZCalib)  #self.Al_min is the constant b of the ecuation y= a*x + b
-            self.Z_axis_State = "Running"
-            self.Z_axis_b_values = np.append(self.Z_axis_b_values, self.Z_axis_b[-1])
-            self.AVC_Touch = np.abs(self.Z_axis_b[-1] - self.Z_axis_min)
-            if len(self.Z_axis_b_values) == 1: #we storage all the b values for further calculations. Additionally works as a calibration counter, to apply the calibration for all the previous data only in the first peak. 
-                self.Z_axis_calib = self.Z_axis_calib - self.Z_axis_b[-1]  #We take the raw signal multiplied by the slope y=a*x and add b (calibration constant) to all previuos array indices.
 
 
-
-    def turbulence(self, voltage_data, current_data, condition_dict):              
+    def turbulence(self):              
         if self.condition_dict['AON'] == 1 and self.meanVoltageAbs[-1] > 4 and self.meanCurrentAbs[-1] > 15:# and self.condition_dict['AUA'] == 0:
             latest_mean = self.meanVoltage[-1]
             latest_range = np.max(self.VoltageDownsaple) - np.min(self.VoltageDownsaple)
@@ -471,7 +401,7 @@ class DW_Algorithm:
             #print(self.meanVoltage[-1], self.condition_dict['TUR'], mean_deviation_percentage, range_deviation_percentage)
             
 
-    def turbulencePulse(self, voltage_data, current_data, condition_dict):       
+    def turbulencePulse(self):       
         # rolling mean, rolling max, rolling min berechnen
         # threshold setzen       self.ASATime = self.chunks_processed   
         if self.condition_dict['AON'] == 1 and self.meanVoltageAbs[-1] > 4 and self.meanCurrentAbs[-1] > 30 and self.chunks_processed - self.ASATime > 250:# and self.condition_dict['AUA'] == 0:
@@ -502,15 +432,16 @@ class DW_Algorithm:
 
     def gas_coverage(self):
         #Using binary search: Checks the first index which is relevant for us if we want to check possible turbulences in the last 400 values. 
-        start_index = self.chunks_processed - 400  
-        insertion_point = bisect.bisect_left(self.turbulence_times, start_index)
-        
-        if len(self.turbulence_times[insertion_point:]) >= 3:
-            self.condition_dict['GCI'] = 1
-            return True
-        else:
-            self.condition_dict['GCI'] = 0
-            return False
+        if self.chunks_processed > 400:
+            start_index = self.chunks_processed - 400  
+            insertion_point = bisect.bisect_left(self.turbulence_times, start_index)
+
+            if len(self.turbulence_times[insertion_point:]) >= 3:
+                self.condition_dict['GCI'] = 1
+                return True
+            else:
+                self.condition_dict['GCI'] = 0
+                return False
 
     def gas_flow_rate(self):
         if self.condition_dict['AON'] == 1 and sum(self.ArcAttemptTrack) > 200 and self.meanCurrentAbs[-1] > 15 and self.condition_dict['TUR'] == 0 and (self.chunks_processed - self.ASATime) > 60 and len(self.MeanArray) > 2: 
@@ -665,7 +596,7 @@ class DW_Algorithm:
                     self.condition_dict['PT2'] = float(round(np.mean(t2_values), 5) if t2_values else 0)
                     self.kmeansFlag = 1
 
-    def pulsingV2(self, voltage_data, current_data, condition_dict):
+    def pulsingV2(self, voltage_data, current_data):
         # Parameters
         eps_current = 0.025  # Threshold for detecting flat regions in current
         eps_voltage = 0.05  # Threshold for detecting flat regions in voltage
@@ -677,9 +608,9 @@ class DW_Algorithm:
         blur_filter = np.ones(denoise_length) / denoise_length
 
         # State 1: Listening (Buffering)
-        pulsing = 1 if np.max(self.meanCurrentAbs[-10:]) - np.min(self.meanCurrentAbs[-10:]) > 5 and condition_dict['IMO'] == 1 else 0
+        pulsing = 1 if np.max(self.meanCurrentAbs[-10:]) - np.min(self.meanCurrentAbs[-10:]) > 5 and self.condition_dict['IMO'] == 1 else 0
         
-        if condition_dict['AON'] == 1 and (self.chunks_processed - self.ASATime) > 300 and self.kmeansFlag == 0 and pulsing == 1:
+        if self.condition_dict['AON'] == 1 and (self.chunks_processed - self.ASATime) > 300 and self.kmeansFlag == 0 and pulsing == 1:
             # Append current_data and voltage_data to buffers
             self.PulsCurrentBuffer.extend(current_data[-1000:])
             self.PulsVoltageBuffer.extend(voltage_data[-1000:])
@@ -924,6 +855,7 @@ class DW_Algorithm:
         self.VoltageStd = []
         self.maxVoltageValue = []
         self.minVoltageValue = []
+        self.meanToothrack = []
         
         #Arc On
         self.ArcOnCriteria = []        
@@ -971,44 +903,10 @@ class DW_Algorithm:
         self.PulsCrossingDownwardsVoltage = []
         self.kmeansFlag = 0
         
-        # Position
-        self.init_pos_buffer = []
-        self.positionFlag = 0
-        self.mean_dist_value = 0
-        self.Loc  = []
-        self.period_time_detrended = 0
-        self.positionFlagCollect = 0
-        self.num_samples = None
-        self.movement_status = []
-        self.meanToothrack = []
-        
-        # Zaxis
-        self.ZCalib = np.array([])
-        self.Z_axis_calib = np.array([]) 
-        self.Z_axis_min = None
-        self.Z_axis_State = None
-        self.Z_axis_b_values = np.array([])
-        self.calibration_times = 0
-        self.Z_axis_b = np.array([])
-        self.AVC_Touch = 0
-
-        # Velocity
-        self.last_step_index = -1
-        self.velocity_list = []
-        
         # Heat Input
         self.heat_input_list = []
 
-        #Z-axis calculation
-        self.ZCalib = np.array([])
-        self.Z_axis_calib = np.array([]) 
-        self.sensor_slope = 10.4  # Calibration slope
-        self.Z_axis_min = None
-        self.Z_axis_State = None
-        self.Z_axis_b_values = np.array([])
-        self.calibration_times = 0
-        self.Z_axis_b = np.array([])
-        self.AVC_Touch = 0
+
         
 
         

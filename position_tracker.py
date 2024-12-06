@@ -1,6 +1,9 @@
 # position_tracker.py
 
 import numpy as np
+from scipy.signal import savgol_filter
+from scipy.fft import fft, fftfreq
+from scipy.signal import detrend
 
 class PositionTracker:
     def __init__(self):
@@ -23,6 +26,17 @@ class PositionTracker:
         # Velocity
         self.last_step_index = -1
         self.velocity_list = []
+               
+        #Z-axis calculation
+        self.ZCalib = np.array([])
+        self.Z_axis_calib = np.array([]) 
+        self.sensor_slope = 10.4  # Calibration slope
+        self.Z_axis_min = None
+        self.Z_axis_State = None
+        self.Z_axis_b_values = np.array([])
+        self.calibration_times = 0
+        self.Z_axis_b = np.array([])
+        self.AVC_Touch = 0
 
     def position(self, toothrack_buffer, condition_dict):
         if condition_dict['AON'] == 1:
@@ -78,16 +92,25 @@ class PositionTracker:
         else:
             self.position_status = 0      
 
-    def local_velocity(self):
+    def weldhead_movement_detection(self, meanToothrack, threshold_trend=0.5):
+        if len(meanToothrack) >= 5:         
+            last_5_means = np.array(meanToothrack[-5:])    
+            slopes = np.abs(np.diff(last_5_means))        
+            mean_slope = np.mean(slopes)           
+            if mean_slope > threshold_trend:
+                self.movement_status.append(1)
+            else:
+                self.movement_status.append(0)   
+            #print(self.chunks_processed_loc, self.movement_status[-1], self.velocity_list[-1], self.Loc[-1])
+
+
+    def local_velocity(self, chunks_processed_loc):
             """
             Calculate and update the local velocity based on movement status and location data.
 
             This method updates `self.velocity_list` and `self.velocity_status` by calculating the velocity
             using information about the weldhead position and the movement status. It handles cases where there's movement, no movement,
             and when averaging is required.
-
-            Returns:
-                None
 
             Side Effects:
                 - Updates `self.velocity_list` with the new velocity.
@@ -104,8 +127,7 @@ class PositionTracker:
             # Check if we have enough location data to calculate velocity
             if len(self.Loc) > 2 and self.Loc[-2] != self.Loc[-1] and self.Loc[-1] != 0:
                 # Calculate the time interval
-                time_interval = (self.chunks_processed_loc - self.last_step_index) * 25 / 1000  # Convert to seconds
-                #print(self.Loc[-1],self.chunks_processed_loc, self.last_step_index)
+                time_interval = (chunks_processed_loc - self.last_step_index) * 25 / 1000  # Convert to seconds
                 # Safeguard against division by zero
                 if time_interval == 0:
                     self.velocity_list.append(0)
@@ -115,7 +137,6 @@ class PositionTracker:
                 # Calculate the position change and new velocity
                 self.position_change = self.Loc[-1] - self.Loc[-2]
                 new_velocity = self.position_change / time_interval
-                #print(self.position_change, time_interval, new_velocity)
 
                 if self.last_step_index != -1:
                     if len(self.velocity_list) > 0:
@@ -135,7 +156,7 @@ class PositionTracker:
                     self.velocity_list.append(0)
 
                 # Update the last step index to the current processed chunk
-                self.last_step_index = self.chunks_processed_loc
+                self.last_step_index = chunks_processed_loc
             else:
                 # If the last two positions are the same, keep the last velocity
                 if len(self.velocity_list) == 0:
@@ -148,22 +169,47 @@ class PositionTracker:
                 self.velocity_status = 1  # Acquire
             else:
                 self.velocity_status = 0
-            #print(self.velocity_list[-1], self.Loc[-1], self.chunks_processed_loc)
-
-
-    def weldhead_movement_detection(self, meanToothrack, threshold_trend=0.5):
-        if len(meanToothrack) >= 5:         
-            last_5_means = np.array(meanToothrack[-5:])    
-            slopes = np.abs(np.diff(last_5_means))        
-            mean_slope = np.mean(slopes)           
-            if mean_slope > threshold_trend:
-                self.movement_status.append(1)
-            else:
-                self.movement_status.append(0)   
-            print(self.movement_status[-1])
+            
 
 
 
+
+
+
+    def process_z_axis_data(self, z_axis_buffer, voltage_data, condition_dict):
+        z_data_chunk = np.array(z_axis_buffer)  
+        
+        if self.Z_axis_min is None: #self.Al_min is the constant b in the equation y=a*x+b. If we don't have that number, only y=a*x is saved
+            self.Z_axis_calib = np.append(self.Z_axis_calib, 0)
+        else:          
+            self.Z_axis_calib = np.append(self.Z_axis_calib, z_data_chunk - self.Z_axis_b[-1])
+                                
+        if self.Z_axis_State is None and condition_dict['ASA'] == 1:
+            self.Z_axis_State = "Listening"
+
+        elif self.Z_axis_State == "Listening":
+            self.ZCalib = np.append(self.ZCalib, z_data_chunk)  #self.Calib is a list of sensor data from the beginning of the peak until AON, used to determine the calibration constant b afterwards.
+            below_10_indices = np.where(voltage_data < 10)[0]
+            if below_10_indices.size > 0 and len(self.Z_axis_b) == 0:
+                first_index_below_10 = below_10_indices[0]
+                z_axis_index = ((first_index_below_10 // 100))
+                self.Z_axis_b = np.append(self.Z_axis_b, z_axis_buffer[z_axis_index])
+
+            if condition_dict['ASA'] == 1 and condition_dict['AON'] == 1:
+                self.calibration_times += 1
+                if self.calibration_times == 120:
+                    self.Z_axis_State = "Calib"
+
+        elif self.Z_axis_State == "Calib":
+            window_size = 11
+            poly_order = 3
+            self.ZCalib = savgol_filter(self.ZCalib, window_size, poly_order) #Savitzky-Golay filter to avoid outliers
+            self.Z_axis_min = np.min(self.ZCalib)  #self.Al_min is the constant b of the ecuation y= a*x + b
+            self.Z_axis_State = "Running"
+            self.Z_axis_b_values = np.append(self.Z_axis_b_values, self.Z_axis_b[-1])
+            self.AVC_Touch = np.abs(self.Z_axis_b[-1] - self.Z_axis_min)
+            if len(self.Z_axis_b_values) == 1: #we storage all the b values for further calculations. Additionally works as a calibration counter, to apply the calibration for all the previous data only in the first peak. 
+                self.Z_axis_calib = self.Z_axis_calib - self.Z_axis_b[-1]  #We take the raw signal multiplied by the slope y=a*x and add b (calibration constant) to all previuos array indices.
 
 
     
