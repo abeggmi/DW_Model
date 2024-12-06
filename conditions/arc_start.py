@@ -46,11 +46,9 @@ def arc_start_quality(self, voltage_data):
             arc_start_quality(self, voltage_data)
             return
     
-    if self.state == "listening_descendingFlank":        
-        print('State 1')
+    if self.state == "listening_descendingFlank": 
         below_35_indices = np.where(voltage_data < 35)[0]
         if below_35_indices.size > 0:
-            print('State 2')
             valid_indices = (self.chunks_processed-1) * len(voltage_data) + below_35_indices
             valid_indices = valid_indices[valid_indices > self.ind_asq]
             if len(valid_indices) > 0:                    
@@ -72,3 +70,23 @@ def arc_start_quality(self, voltage_data):
             mean_roc = roc_values.mean()
             self.condition_dict['ASQ'] = np.around(mean_roc, decimals=4)
             self.rate_of_change_calculated = True
+
+
+def arc_start_failure(self):
+    if self.condition_dict['ASM'] == 1:
+        if sum(self.ArcAttemptTrack) == 120 and not self.condition_dict['AON']:    # HF (120 = 3 seconds)
+            self.condition_dict['ASF'] = 1
+            self.condition_dict['ASA'] = 0
+            self.condition_dict['ASM'] = 0
+            self.condition_dict['AON'] = 0
+            self.condition_dict['ASQ'] = 0 
+            return True  
+    elif self.condition_dict['ASM'] == 2:
+        if sum(self.ArcAttemptTrack) == 400 and not self.condition_dict['AON']:
+            self.condition_dict['ASF'] = 1
+            self.condition_dict['ASA'] = 0
+            self.condition_dict['ASM'] = 0
+            self.condition_dict['AON'] = 0
+            self.condition_dict['ASQ'] = 0 
+            return True             
+    return False   
