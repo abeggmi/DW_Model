@@ -110,11 +110,11 @@ def pulsing(self, voltage_data, current_data):
             mask = current_buffer > thresh
 
             # Segment data into high and low pulses
-            current_high = self.separate_regions(current_buffer, mask)
-            current_low = self.separate_regions(current_buffer, ~mask)
+            current_high = separate_regions(current_buffer, mask)
+            current_low = separate_regions(current_buffer, ~mask)
 
-            voltage_high = self.separate_regions(voltage_buffer, mask)
-            voltage_low = self.separate_regions(voltage_buffer, ~mask)
+            voltage_high = separate_regions(voltage_buffer, mask)
+            voltage_low = separate_regions(voltage_buffer, ~mask)
 
             # Process current_high segments to calculate PI1
             PI1_segment = []
@@ -261,7 +261,7 @@ def pulsing(self, voltage_data, current_data):
         pass
 
 
-def separate_regions(self, data_array, mask):
+def separate_regions(data_array, mask):
     m0 = np.concatenate(([False], mask, [False]))
     idx = np.flatnonzero(m0[1:] != m0[:-1])
     return [data_array[idx[i]:idx[i+1]] for i in range(0, len(idx), 2)]
