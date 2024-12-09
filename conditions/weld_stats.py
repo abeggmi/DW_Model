@@ -1,4 +1,5 @@
 import numpy as np
+import sys
 
 def acdc(self, current_data):   
     checkPos = np.any(current_data > 0.1)
@@ -23,15 +24,16 @@ def pulsing(self, voltage_data, current_data):
     eps_voltage = 0.05  # Threshold for detecting flat regions in voltage
     slope_current = 0.01
     denoise_length = 30  # Length of the blur filter for smoothing
-    downsampling_factor = 2  # Downsampling factor for voltage data
+    downsampling_factor = 1  # Downsampling factor for voltage data
 
     # Define blur filter
     blur_filter = np.ones(denoise_length) / denoise_length
 
     # State 1: Listening (Buffering)
-    pulsing = 1 if np.max(self.meanCurrentAbs[-10:]) - np.min(self.meanCurrentAbs[-10:]) > 5 and self.condition_dict['IMO'] == 1 else 0
+    #pulsing = 1 if np.max(self.meanCurrentAbs[-10:]) - np.min(self.meanCurrentAbs[-10:]) > 5 and self.condition_dict['IMO'] == 1 else 0
     
-    if self.condition_dict['AON'] == 1 and (self.chunks_processed - self.ASATime) > 300 and self.kmeansFlag == 0 and pulsing == 1:
+    #if self.condition_dict['AON'] == 1 and (self.chunks_processed - self.ASATime) > 300 and self.kmeansFlag == 0 and pulsing == 1:
+    if self.condition_dict['AON'] == 1 and (self.chunks_processed - self.ASATime) > 300 and self.kmeansFlag == 0:
         # Append current_data and voltage_data to buffers
         self.PulsCurrentBuffer.extend(current_data[-1000:])
         self.PulsVoltageBuffer.extend(voltage_data[-1000:])
@@ -39,9 +41,9 @@ def pulsing(self, voltage_data, current_data):
         # Check if buffer has enough data
         if len(self.PulsCurrentBuffer) >= 50000 and self.kmeansFlag == 0:
             # Extract the last 100000 data points
-            current_buffer = np.array(self.PulsCurrentBuffer[-100000:][::downsampling_factor])
-            voltage_buffer = np.array(self.PulsVoltageBuffer[-100000:][::downsampling_factor])
-
+            np.set_printoptions(threshold=sys.maxsize)
+            current_buffer = np.array(self.PulsCurrentBuffer[-50000:][::downsampling_factor])
+            voltage_buffer = np.array(self.PulsVoltageBuffer[-50000:][::downsampling_factor])
             # Compute threshold for current
             thresh = np.mean(current_buffer)
             self.thresh = thresh  # Store thresh for running mode
@@ -51,11 +53,27 @@ def pulsing(self, voltage_data, current_data):
             above_thresh = current_buffer > self.thresh
             crossings = np.diff(above_thresh.astype(int))
 
+            all_crossings = np.where(crossings != 0)[0] + 1  # All crossing indices
+
+            if all_crossings.size >= 2:
+                first_crossing = all_crossings[0]
+                last_crossing = all_crossings[-1]
+
+                # Trim the buffers to keep data between first and last crossing
+                current_buffer = current_buffer[first_crossing:last_crossing]
+                voltage_buffer = voltage_buffer[first_crossing:last_crossing]
+
+                # Re-detect crossings on the trimmed buffer
+                above_thresh = current_buffer > thresh
+                crossings = np.diff(above_thresh.astype(int))
+            else:
+                # If less than two crossings, retain the entire buffer
+                # This avoids having an incomplete pulse
+                pass  # Optionally, you can decide to skip processing
+            
             # Identify indices of rising and falling edges
             rising_indices = np.where(crossings == 1)[0] + 1  # Crossing from below to above threshold
             falling_indices = np.where(crossings == -1)[0] + 1  # Crossing from above to below threshold
-
-            #print(rising_indices, falling_indices)
 
             # Handle the case where the signal starts above threshold
             if above_thresh[0]:
@@ -69,7 +87,6 @@ def pulsing(self, voltage_data, current_data):
             min_length = min(len(rising_indices), len(falling_indices))
             rising_indices = rising_indices[:min_length]
             falling_indices = falling_indices[:min_length]
-
             # Calculate high durations (PT1)
             high_durations_samples = falling_indices - rising_indices
             high_durations_seconds = high_durations_samples * sampling_interval
@@ -242,3 +259,9 @@ def pulsing(self, voltage_data, current_data):
 
     else:
         pass
+
+
+def separate_regions(self, data_array, mask):
+    m0 = np.concatenate(([False], mask, [False]))
+    idx = np.flatnonzero(m0[1:] != m0[:-1])
+    return [data_array[idx[i]:idx[i+1]] for i in range(0, len(idx), 2)]

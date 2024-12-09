@@ -202,8 +202,8 @@ class DW_Algorithm:
             'acdc': {'current_data': self.current_buffer[-1000:]},
             'polarity': {},
             'pulsing': {
-                'voltage_data': self.voltage_buffer,
-                'current_data': self.current_buffer
+                'voltage_data': self.voltage_buffer[-1000:],
+                'current_data': self.current_buffer[-1000:]
             },
             'heat_input': {}, 
             'gas_coverage': {}, 
@@ -282,17 +282,6 @@ class DW_Algorithm:
             self.ArcAttemptTrack.append(1)
 
 
-  
-
-
-         
-    
-
-    # Helper function (if not already defined)
-    def separate_regions(self, data_array, mask):
-        m0 = np.concatenate(([False], mask, [False]))
-        idx = np.flatnonzero(m0[1:] != m0[:-1])
-        return [data_array[idx[i]:idx[i+1]] for i in range(0, len(idx), 2)]
 
 
 
