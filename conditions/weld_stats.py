@@ -193,72 +193,146 @@ def pulsing(self, voltage_data, current_data):
 
     elif self.kmeansFlag == 1:
         # State 2: Running Mode
-        # Downsample the data
-        current_data_downsampled = current_data[::1]
-        voltage_data_downsampled = voltage_data[::1]
 
-        # Use self.thresh to determine high or low
-        above_thresh = np.array(current_data_downsampled) > self.thresh
+        # --- Pulse Duration Calculations (PT1 and PT2) ---
+        # Use only the latest 1000 values of current_data
+        latest_1000_current = np.array(current_data[-1000:])
 
-        # Separate data into high and low based on above_thresh
-        current_high = current_data_downsampled[above_thresh]
-        current_low = current_data_downsampled[~above_thresh]
+        # Check for threshold crossings in the latest 1000 current_data
+        above_thresh_latest = latest_1000_current > self.thresh
+        crossings_latest = np.diff(above_thresh_latest.astype(int))
 
-        voltage_high = voltage_data_downsampled[above_thresh]
-        voltage_low = voltage_data_downsampled[~above_thresh]
+        crossing_found = False
 
+        if np.any(crossings_latest != 0):
+            # Find the first crossing
+            first_crossing_local_idx = np.where(crossings_latest != 0)[0][0] + 1  # +1 due to diff
 
-        # Process current_high to calculate PI1
-        if len(current_high) >= denoise_length:
-            c_denoised = np.convolve(current_high, blur_filter, 'valid')
-            c_first_derivative = np.gradient(c_denoised)
-            c_second_derivative = np.gradient(c_first_derivative)
-            # Create mask for flat regions based on first and second derivatives
-            mask_flat = (np.abs(c_first_derivative) < slope_current) & (np.abs(c_second_derivative) < eps_current)
-            plateau_values = c_denoised[mask_flat]
-            PI1 = np.mean(plateau_values) if len(plateau_values) > 0 else self.condition_dict['PI1']
-        else:
-            PI1 = self.condition_dict['PI1']
+            # Calculate global index
+            global_index = self.chunks_processed * 1000 + first_crossing_local_idx
 
-        # Process current_low to calculate PI2
-        if len(current_low) >= denoise_length:
-            c_denoised = np.convolve(current_low, blur_filter, 'valid')
-            c_second_derivative = np.gradient(np.gradient(c_denoised))
-            mask_flat = np.abs(c_second_derivative) < eps_current
-            plateau_values = c_denoised[mask_flat]
-            PI2 = np.mean(plateau_values) if len(plateau_values) > 0 else self.condition_dict['PI2']
-        else:
-            PI2 = self.condition_dict['PI2']
+            # Determine crossing type
+            crossing_value = crossings_latest[first_crossing_local_idx - 1]
+            crossing_type = 'rising' if crossing_value == 1 else 'falling'
 
+            # Calculate duration based on last pulse
+            if self.last_pulse_type is not None and self.last_pulse_start_index is not None:
+                duration_samples = global_index - self.last_pulse_start_index
+                duration_seconds = duration_samples * 0.000025  # Adjust as per sampling_interval
 
-        # Process voltage_high to calculate PV1
-        if len(voltage_high) >= denoise_length:
-            v_denoised = np.convolve(voltage_high, blur_filter, 'valid')
-            v_second_derivative = np.gradient(np.gradient(v_denoised))
-            mask_flat = np.abs(v_second_derivative) < eps_voltage
-            plateau_values = v_denoised[mask_flat]
-            PV1 = np.mean(plateau_values) if len(plateau_values) > 0 else self.condition_dict['PV1']
-        else:
-            PV1 = self.condition_dict['PV1']
+                if crossing_type == 'falling' and self.last_pulse_type == 'rising':
+                    # High pulse detected
+                    self.high_durations.append(duration_seconds)
+                    # Limit the list to recent 1000 durations
+                    if len(self.high_durations) > 1000:
+                        self.high_durations.pop(0)
 
-        # Process voltage_low to calculate PV2
-        if len(voltage_low) >= denoise_length:
-            v_denoised = np.convolve(voltage_low, blur_filter, 'valid')
-            v_second_derivative = np.gradient(np.gradient(v_denoised))
-            mask_flat = np.abs(v_second_derivative) < eps_voltage
-            plateau_values = v_denoised[mask_flat]
-            PV2 = np.mean(plateau_values) if len(plateau_values) > 0 else self.condition_dict['PV2']
-        else:
-            PV2 = self.condition_dict['PV2']
+                    # Update PT1 based on the new high duration
+                    PT1 = duration_seconds  # You can refine this calculation as needed
+                    self.condition_dict['PT1'] = float(round(PT1, 5))
 
-        # Update condition_dict
+                elif crossing_type == 'rising' and self.last_pulse_type == 'falling':
+                    # Low pulse detected
+                    self.low_durations.append(duration_seconds)
+                    # Limit the list to recent 1000 durations
+                    if len(self.low_durations) > 1000:
+                        self.low_durations.pop(0)
+
+                    # Update PT2 based on the new low duration
+                    PT2 = duration_seconds  # You can refine this calculation as needed
+                    self.condition_dict['PT2'] = float(round(PT2, 5))
+
+            # Update the last pulse info
+            self.last_pulse_type = crossing_type
+            self.last_pulse_start_index = global_index
+
+            crossing_found = True
+
+        # --- Plateau Detection (PI1, PI2, PV1, PV2) ---
+        # Use the full buffer of 4000 current_data and voltage_data
+        full_current = np.array(current_data)
+        full_voltage = np.array(voltage_data)
+
+        # Create mask where current data is above the threshold
+        mask_full = full_current > self.thresh
+
+        # Segment data into high and low pulses
+        current_high_segments = separate_regions(full_current, mask_full)
+        current_low_segments = separate_regions(full_current, ~mask_full)
+
+        voltage_high_segments = separate_regions(full_voltage, mask_full)
+        voltage_low_segments = separate_regions(full_voltage, ~mask_full)
+
+        # Process current_high segments to calculate PI1
+        PI1_segment = []
+        for c in current_high_segments:
+            if len(c) >= denoise_length:
+                # Denoise the segment
+                c_denoised = np.convolve(c, blur_filter, 'valid')
+                # Calculate first and second derivatives
+                c_first_derivative = np.gradient(c_denoised)
+                c_second_derivative = np.gradient(c_first_derivative)
+                # Create mask for flat regions based on first and second derivatives
+                mask_flat = (np.abs(c_first_derivative) < slope_current) & (np.abs(c_second_derivative) < eps_current)
+                # Select plateau values
+                plateau_values = c_denoised[mask_flat]
+                if len(plateau_values) > 0:
+                    PI1_segment.append(np.mean(plateau_values))
+            else:
+                PI1_segment.append(np.mean(c))
+
+        PI1 = np.mean(PI1_segment) if PI1_segment else self.condition_dict.get('PI1', self.thresh)
+
+        # Process current_low segments to calculate PI2
+        PI2_segment = []
+        for c in current_low_segments:
+            if len(c) >= denoise_length:
+                c_denoised = np.convolve(c, blur_filter, 'valid')
+                c_second_derivative = np.gradient(np.gradient(c_denoised))
+                mask_flat = np.abs(c_second_derivative) < eps_current
+                plateau_values = c_denoised[mask_flat]
+                if len(plateau_values) > 0:
+                    PI2_segment.append(np.mean(plateau_values))
+            else:
+                PI2_segment.append(np.mean(c))
+
+        PI2 = np.mean(PI2_segment) if PI2_segment else self.condition_dict.get('PI2', self.thresh)
+
+        # Process voltage_high segments to calculate PV1
+        PV1_segment = []
+        for v in voltage_high_segments:
+            if len(v) >= denoise_length:
+                v_denoised = np.convolve(v, blur_filter, 'valid')
+                v_second_derivative = np.gradient(np.gradient(v_denoised))
+                mask_flat = np.abs(v_second_derivative) < eps_voltage
+                plateau_values = v_denoised[mask_flat]
+                if len(plateau_values) > 0:
+                    PV1_segment.append(np.mean(plateau_values))
+            else:
+                PV1_segment.append(np.mean(v))
+
+        PV1 = np.mean(PV1_segment) if PV1_segment else self.condition_dict.get('PV1', 0)
+
+        # Process voltage_low segments to calculate PV2
+        PV2_segment = []
+        for v in voltage_low_segments:
+            if len(v) >= denoise_length:
+                v_denoised = np.convolve(v, blur_filter, 'valid')
+                v_second_derivative = np.gradient(np.gradient(v_denoised))
+                mask_flat = np.abs(v_second_derivative) < eps_voltage
+                plateau_values = v_denoised[mask_flat]
+                if len(plateau_values) > 0:
+                    PV2_segment.append(np.mean(plateau_values))
+            else:
+                PV2_segment.append(np.mean(v))
+
+        PV2 = np.mean(PV2_segment) if PV2_segment else self.condition_dict.get('PV2', 0)
+
+        # Update condition_dict with plateau values
         self.condition_dict['PI1'] = float(round(PI1, 2))
         self.condition_dict['PI2'] = float(round(PI2, 2))
         self.condition_dict['PV1'] = float(round(PV1, 2))
         self.condition_dict['PV2'] = float(round(PV2, 2))
-
-    else:
-        pass
 
 
 def separate_regions(data_array, mask):
