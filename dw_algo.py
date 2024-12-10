@@ -104,6 +104,11 @@ class DW_Algorithm:
         self.PulsCrossingDownwardsVoltage = []        
         self.kmeansFlag = 0
         self.thresh = 0
+        # Initialize additional variables for real-time mode
+        self.last_pulse_type = None  # 'rising' or 'falling'
+        self.last_pulse_start_index = None
+        self.high_durations = []
+        self.low_durations = []
 
         # Heat Input
         self.heat_input_list = []
