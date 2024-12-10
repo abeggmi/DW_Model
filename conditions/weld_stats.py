@@ -116,73 +116,35 @@ def pulsing(self, voltage_data, current_data):
             voltage_high = separate_regions(voltage_buffer, mask)
             voltage_low = separate_regions(voltage_buffer, ~mask)
 
-            # Process current_high segments to calculate PI1
-            PI1_segment = []
-            for c in current_high:
-                if len(c) >= denoise_length:
-                    # Denoise the segment
-                    c_denoised = np.convolve(c, blur_filter, 'valid')
-                    # Calculate second derivative
-                    c_second_derivative = np.gradient(np.gradient(c_denoised))
-                    # Create mask for flat regions
-                    mask_flat = np.abs(c_second_derivative) < eps_current
-                    # Select plateau values
-                    plateau_values = c_denoised[mask_flat]
-                    if len(plateau_values) > 0:
-                        PI1_segment.append(np.mean(plateau_values))
-                else:
-                    PI1_segment.append(np.mean(c))
+           # Compute PI1
+            PI1_new = compute_plateau_mean(current_high, blur_filter, eps_current, denoise_length)
+            if PI1_new is not None:
+                PI1 = PI1_new
+            else:
+                PI1 = 0
 
-            PI1 = np.mean(PI1_segment) if PI1_segment else thresh
+            # Compute PI2
+            PI2_new = compute_plateau_mean(current_low, blur_filter, eps_current, denoise_length)
+            if PI2_new is not None:
+                PI2 = PI2_new
+            else:
+                PI2 = 0
 
-            # Process current_low segments to calculate PI2
-            PI2_segment = []
-            for c in current_low:
-                if len(c) >= denoise_length:
-                    c_denoised = np.convolve(c, blur_filter, 'valid')
-                    c_second_derivative = np.gradient(np.gradient(c_denoised))
-                    mask_flat = np.abs(c_second_derivative) < eps_current
-                    plateau_values = c_denoised[mask_flat]
-                    if len(plateau_values) > 0:
-                        PI2_segment.append(np.mean(plateau_values))
-                else:
-                    PI2_segment.append(np.mean(c))
+            # Compute PV1
+            PV1_new = compute_plateau_mean(voltage_high, blur_filter, eps_voltage, denoise_length)
+            if PV1_new is not None:
+                PV1 = PV1_new
+            else:
+                PV1 = 0
 
-            PI2 = np.mean(PI2_segment) if PI2_segment else thresh
+            # Compute PV2
+            PV2_new = compute_plateau_mean(voltage_low, blur_filter, eps_voltage, denoise_length)
+            if PV2_new is not None:
+                PV2 = PV2_new
+            else:
+                PV2 = 0
 
-            # Process voltage_high segments to calculate PV1
-            PV1_segment = []
-            for v in voltage_high:
-                if len(v) >= denoise_length:
-                    v_denoised = np.convolve(v, blur_filter, 'valid')
-                    v_second_derivative = np.gradient(np.gradient(v_denoised))
-                    mask_flat = np.abs(v_second_derivative) < eps_voltage
-                    plateau_values = v_denoised[mask_flat]
-                    if len(plateau_values) > 0:
-                        PV1_segment.append(np.mean(plateau_values))
-                else:
-                    PV1_segment.append(np.mean(v))
-
-            PV1 = np.mean(PV1_segment) if PV1_segment else 0
-
-            # Process voltage_low segments to calculate PV2
-            PV2_segment = []
-            for v in voltage_low:
-                if len(v) >= denoise_length:
-                    v_denoised = np.convolve(v, blur_filter, 'valid')
-                    v_second_derivative = np.gradient(np.gradient(v_denoised))
-                    mask_flat = np.abs(v_second_derivative) < eps_voltage
-                    plateau_values = v_denoised[mask_flat]
-                    if len(plateau_values) > 0:
-                        PV2_segment.append(np.mean(plateau_values))
-                else:
-                    PV2_segment.append(np.mean(v))
-
-            PV2 = np.mean(PV2_segment) if PV2_segment else 0
-
-            
-
-            # Update condition_dict
+            # Update condition_dict with the final values
             self.condition_dict['PI1'] = float(round(PI1, 2))
             self.condition_dict['PI2'] = float(round(PI2, 2))
             self.condition_dict['PV1'] = float(round(PV1, 2))
@@ -193,7 +155,6 @@ def pulsing(self, voltage_data, current_data):
 
     elif self.kmeansFlag == 1:
         # State 2: Running Mode
-
         # --- Pulse Duration Calculations (PT1 and PT2) ---
         # Use only the latest 1000 values of current_data
         latest_1000_current = np.array(current_data[-1000:])
@@ -264,78 +225,56 @@ def pulsing(self, voltage_data, current_data):
         voltage_low_segments = separate_regions(full_voltage, ~mask_full)
 
         # Process current_high segments to calculate PI1
-        PI1_segment = []
-        for c in current_high_segments:
-            if len(c) >= denoise_length:
-                # Denoise the segment
-                c_denoised = np.convolve(c, blur_filter, 'valid')
-                # Calculate first and second derivatives
-                c_first_derivative = np.gradient(c_denoised)
-                c_second_derivative = np.gradient(c_first_derivative)
-                # Create mask for flat regions based on first and second derivatives
-                mask_flat = (np.abs(c_first_derivative) < slope_current) & (np.abs(c_second_derivative) < eps_current)
-                # Select plateau values
-                plateau_values = c_denoised[mask_flat]
-                if len(plateau_values) > 0:
-                    PI1_segment.append(np.mean(plateau_values))
-            else:
-                PI1_segment.append(np.mean(c))
+        # Compute PI1
+        PI1_new = compute_plateau_mean(current_high_segments, blur_filter, eps_current, denoise_length)
+        if PI1_new is not None:
+            self.condition_dict['PI1'] = float(round(PI1_new, 2))
 
-        PI1 = np.mean(PI1_segment) if PI1_segment else self.condition_dict.get('PI1', self.thresh)
+        # Compute PI2
+        PI2_new = compute_plateau_mean(current_low_segments, blur_filter, eps_current, denoise_length)
+        if PI2_new is not None:
+            self.condition_dict['PI2'] = float(round(PI2_new, 2))
 
-        # Process current_low segments to calculate PI2
-        PI2_segment = []
-        for c in current_low_segments:
-            if len(c) >= denoise_length:
-                c_denoised = np.convolve(c, blur_filter, 'valid')
-                c_second_derivative = np.gradient(np.gradient(c_denoised))
-                mask_flat = np.abs(c_second_derivative) < eps_current
-                plateau_values = c_denoised[mask_flat]
-                if len(plateau_values) > 0:
-                    PI2_segment.append(np.mean(plateau_values))
-            else:
-                PI2_segment.append(np.mean(c))
+        # Compute PV1
+        PV1_new = compute_plateau_mean(voltage_high_segments, blur_filter, eps_voltage, denoise_length)
+        if PV1_new is not None:
+            self.condition_dict['PV1'] = float(round(PV1_new, 2))
 
-        PI2 = np.mean(PI2_segment) if PI2_segment else self.condition_dict.get('PI2', self.thresh)
-
-        # Process voltage_high segments to calculate PV1
-        PV1_segment = []
-        for v in voltage_high_segments:
-            if len(v) >= denoise_length:
-                v_denoised = np.convolve(v, blur_filter, 'valid')
-                v_second_derivative = np.gradient(np.gradient(v_denoised))
-                mask_flat = np.abs(v_second_derivative) < eps_voltage
-                plateau_values = v_denoised[mask_flat]
-                if len(plateau_values) > 0:
-                    PV1_segment.append(np.mean(plateau_values))
-            else:
-                PV1_segment.append(np.mean(v))
-
-        PV1 = np.mean(PV1_segment) if PV1_segment else self.condition_dict.get('PV1', 0)
-
-        # Process voltage_low segments to calculate PV2
-        PV2_segment = []
-        for v in voltage_low_segments:
-            if len(v) >= denoise_length:
-                v_denoised = np.convolve(v, blur_filter, 'valid')
-                v_second_derivative = np.gradient(np.gradient(v_denoised))
-                mask_flat = np.abs(v_second_derivative) < eps_voltage
-                plateau_values = v_denoised[mask_flat]
-                if len(plateau_values) > 0:
-                    PV2_segment.append(np.mean(plateau_values))
-            else:
-                PV2_segment.append(np.mean(v))
-
-        PV2 = np.mean(PV2_segment) if PV2_segment else self.condition_dict.get('PV2', 0)
-
-        # Update condition_dict with plateau values
-        self.condition_dict['PI1'] = float(round(PI1, 2))
-        self.condition_dict['PI2'] = float(round(PI2, 2))
-        self.condition_dict['PV1'] = float(round(PV1, 2))
-        self.condition_dict['PV2'] = float(round(PV2, 2))
+        # Compute PV2
+        PV2_new = compute_plateau_mean(voltage_low_segments, blur_filter, eps_voltage, denoise_length)
+        if PV2_new is not None:
+            self.condition_dict['PV2'] = float(round(PV2_new, 2))
 
 
 def separate_regions(data_array, mask):
     m0 = np.concatenate(([False], mask, [False]))
     idx = np.flatnonzero(m0[1:] != m0[:-1])
     return [data_array[idx[i]:idx[i+1]] for i in range(0, len(idx), 2)]
+
+
+def compute_plateau_mean(segments, blur_filter, eps_threshold, denoise_length):
+    """
+    Computes the mean plateau value from given segments.
+    Returns None if no plateau values are found.
+    """
+    results = []
+    for seg in segments:
+        if len(seg) >= denoise_length:
+            # Denoise the segment
+            seg_denoised = np.convolve(seg, blur_filter, 'valid')
+            seg_second_derivative = np.gradient(np.gradient(seg_denoised))
+
+            # Identify plateau regions
+            mask_flat = np.abs(seg_second_derivative) < eps_threshold
+            plateau_values = seg_denoised[mask_flat]
+
+            # Only append results if plateau_values were found
+            if len(plateau_values) > 0:
+                results.append(np.mean(plateau_values))
+        # If segment is too short or no plateau found in this segment, do nothing
+
+    # If results are empty, return None to indicate no new plateau value found
+    return np.mean(results) if results else None
+
+
+
