@@ -22,9 +22,9 @@ Comments:
 def arc_start_attempt(self, voltage_buffer, chunks_processed):
     if self.condition_dict['ASA'] == 0 and self.condition_dict['AON'] == 0:
         #Define High-Frequency (HF) condition, voltage is higher than 85V then is HF arc start
-        condHF = ((voltage_buffer >= 85)) | ((voltage_buffer <= -85))
+        condHF = ((voltage_buffer > 85)) | ((voltage_buffer < -85))
         #Define Touch start condition, voltage between 35V and 80V then is HF arc start
-        condTS = ((voltage_buffer >= 35) & (voltage_buffer <= 80)) | ((voltage_buffer <= -35) & (voltage_buffer >= -80))
+        condTS = ((voltage_buffer >= 35) & (voltage_buffer <= 85)) | ((voltage_buffer <= -35) & (voltage_buffer >= -85))
         #Define the length of a sequence needed to avoid outliers
         sequence_length = 3
         #Check for consecutive True vales in in the condHF and condTS arrays
