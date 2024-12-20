@@ -122,6 +122,78 @@ class DW_Algorithm:
         self.stats_dict = {}
 
 
+    # Manual Properties
+    @property
+    def position_status(self):
+        """Get the current position status from PositionTracker."""
+        return self.position_tracker.position_status
+
+    @position_status.setter
+    def position_status(self, value):
+        """Set the current position status in PositionTracker."""
+        self.position_tracker.position_status = value
+
+    @property
+    def velocity_status(self):
+        """Get the current velocity status from PositionTracker."""
+        return self.position_tracker.velocity_status
+
+    @velocity_status.setter
+    def velocity_status(self, value):
+        """Set the current velocity status in PositionTracker."""
+        self.position_tracker.velocity_status = value
+
+    @property
+    def AVC_Touch(self):
+        """Get the current AVC_Touch from PositionTracker."""
+        return self.position_tracker.AVC_Touch
+
+    @AVC_Touch.setter
+    def AVC_Touch(self, value):
+        """Set the current AVC_Touch in PositionTracker."""
+        self.position_tracker.AVC_Touch = value
+
+    @property
+    def Z_axis_calib(self):
+        """Get the current Z_axis_calib from PositionTracker."""
+        return self.position_tracker.Z_axis_calib
+
+    @Z_axis_calib.setter
+    def Z_axis_calib(self, value):
+        """Set the current Z_axis_calib in PositionTracker."""
+        self.position_tracker.Z_axis_calib = value
+
+    @property
+    def movement_status(self):
+        """Get the current movement_status from PositionTracker."""
+        return self.position_tracker.movement_status
+
+    @movement_status.setter
+    def movement_status(self, value):
+        """Set the current movement_status in PositionTracker."""
+        self.position_tracker.movement_status = value
+
+    @property
+    def velocity_list(self):
+        """Get the current velocity_list from PositionTracker."""
+        return self.position_tracker.velocity_list
+
+    @velocity_list.setter
+    def velocity_list(self, value):
+        """Set the current velocity_list in PositionTracker."""
+        self.position_tracker.velocity_list = value
+
+    @property
+    def Loc(self):
+        """Get the current velocity_list from PositionTracker."""
+        return self.position_tracker.Loc
+
+    @Loc.setter
+    def Loc(self, value):
+        """Set the current velocity_list in PositionTracker."""
+        self.position_tracker.Loc = value
+
+
     def run(self, voltage_data=None, current_data=None, toothrack_data=None, z_axis_data=None,
             orb_voltage_data=None, orb_switch_data=None, orb_tacho_data=None):
       
