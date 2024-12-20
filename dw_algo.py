@@ -846,6 +846,25 @@ class DW_Algorithm:
                 above_thresh = current_buffer > thresh
                 crossings = np.diff(above_thresh.astype(int))
 
+                all_crossings = np.where(crossings != 0)[0] + 1  # All crossing indices
+
+                if all_crossings.size >= 2:
+                    first_crossing = all_crossings[0]
+                    last_crossing = all_crossings[-1]
+
+                    # Trim the buffers to keep data between first and last crossing
+                    current_buffer = current_buffer[first_crossing:last_crossing]
+                    voltage_buffer = voltage_buffer[first_crossing:last_crossing]
+
+                    # Re-detect crossings on the trimmed buffer
+                    above_thresh = current_buffer > thresh
+                    crossings = np.diff(above_thresh.astype(int))
+                else:
+                    # If less than two crossings, retain the entire buffer
+                    # This avoids having an incomplete pulse
+                    pass  # Optionally, you can decide to skip processing
+
+
                 # Identify indices of rising and falling edges
                 rising_indices = np.where(crossings == 1)[0] + 1  # Crossing from below to above threshold
                 falling_indices = np.where(crossings == -1)[0] + 1  # Crossing from above to below threshold
@@ -899,9 +918,10 @@ class DW_Algorithm:
                         # Denoise the segment
                         c_denoised = np.convolve(c, blur_filter, 'valid')
                         # Calculate second derivative
+                        c_first_derivative = np.gradient(c_denoised)
                         c_second_derivative = np.gradient(np.gradient(c_denoised))
                         # Create mask for flat regions
-                        mask_flat = np.abs(c_second_derivative) < eps_current
+                        mask_flat = (np.abs(c_second_derivative) < eps_current) & (np.abs(c_first_derivative) < 0.05)
                         # Select plateau values
                         plateau_values = c_denoised[mask_flat]
                         if len(plateau_values) > 0:
@@ -916,8 +936,10 @@ class DW_Algorithm:
                 for c in current_low:
                     if len(c) >= denoise_length:
                         c_denoised = np.convolve(c, blur_filter, 'valid')
+                        c_first_derivative = np.gradient(c_denoised)
                         c_second_derivative = np.gradient(np.gradient(c_denoised))
-                        mask_flat = np.abs(c_second_derivative) < eps_current
+                        # Create mask for flat regions
+                        mask_flat = (np.abs(c_second_derivative) < eps_current) & (np.abs(c_first_derivative) < 0.05)
                         plateau_values = c_denoised[mask_flat]
                         if len(plateau_values) > 0:
                             PI2_segment.append(np.mean(plateau_values))
@@ -931,8 +953,8 @@ class DW_Algorithm:
                 for v in voltage_high:
                     if len(v) >= denoise_length:
                         v_denoised = np.convolve(v, blur_filter, 'valid')
-                        v_second_derivative = np.gradient(np.gradient(v_denoised))
-                        mask_flat = np.abs(v_second_derivative) < eps_voltage
+                        v_first_derivative = np.gradient(v_denoised)
+                        mask_flat = np.abs(v_first_derivative) < eps_voltage
                         plateau_values = v_denoised[mask_flat]
                         if len(plateau_values) > 0:
                             PV1_segment.append(np.mean(plateau_values))
@@ -946,8 +968,8 @@ class DW_Algorithm:
                 for v in voltage_low:
                     if len(v) >= denoise_length:
                         v_denoised = np.convolve(v, blur_filter, 'valid')
-                        v_second_derivative = np.gradient(np.gradient(v_denoised))
-                        mask_flat = np.abs(v_second_derivative) < eps_voltage
+                        v_first_derivative = np.gradient(v_denoised)
+                        mask_flat = np.abs(v_first_derivative) < eps_voltage
                         plateau_values = v_denoised[mask_flat]
                         if len(plateau_values) > 0:
                             PV2_segment.append(np.mean(plateau_values))
@@ -1059,6 +1081,7 @@ class DW_Algorithm:
         m0 = np.concatenate(([False], mask, [False]))
         idx = np.flatnonzero(m0[1:] != m0[:-1])
         return [data_array[idx[i]:idx[i+1]] for i in range(0, len(idx), 2)]
+
 
 
 
