@@ -231,3 +231,14 @@ class PositionTracker:
         self.chunks_processed_loc = 0
         self.last_step_index = -1
         self.velocity_list = []
+
+        #Z-axis calculation
+        self.ZCalib = np.array([])
+        self.Z_axis_calib = np.array([]) 
+        self.sensor_slope = 10.4  # Calibration slope
+        self.Z_axis_min = None
+        self.Z_axis_State = None
+        self.Z_axis_b_values = np.array([])
+        self.calibration_times = 0
+        self.Z_axis_b = np.array([])
+        self.AVC_Touch = 0
