@@ -22,6 +22,7 @@ class DW_Algorithm:
             'arc_start_attempt': arc_start.arc_start_attempt,
             'arc_on': arc_start.arc_on,
             'arc_start_quality': arc_start.arc_start_quality,
+            'arc_touch_start_quality': arc_start.arc_touch_start_quality,
             'arc_stable': arc_stability.arc_stable,
             'arc_voltage': arc_stability.arc_voltage,
             'arc_off': arc_stability.arc_off,
@@ -85,6 +86,13 @@ class DW_Algorithm:
         self.samples_needed_for_roc = 2000        
         self.state = "listening_ignition"
         self.ind_asq = 0
+
+        #Arc touch start Quality
+        self.ignition_voltage_state = None
+        self.analyse_counter = 0
+        self.diff_voltage = []
+        self.start_voltage = []
+        self.candidate_indices = []
         
         # Pulsing
         self.chunks_processed = 0
@@ -270,6 +278,7 @@ class DW_Algorithm:
             'acdc': {'current_data': self.current_buffer[-1000:]},
             'polarity': {},
             'arc_start_quality': {'voltage_data': self.voltage_buffer[-1000:]},
+            'arc_touch_start_quality': {'voltage_data': self.voltage_buffer[-1000:]},
             'turbulencePulse': {},
             'gas_coverage': {},
             'gas_flow_rate': {},
@@ -418,12 +427,20 @@ class DW_Algorithm:
         self.state = "listening_ignition"
         self.ind_asq = 0
         
-        # Pulsing
+        #Arc touch start Quality
+        self.ignition_voltage_state = None
+        self.analyse_counter = 0
+        self.diff_voltage = []
+        self.start_voltage = []
+        self.candidate_indices = []
+
+         # Pulsing
         self.chunks_processed = 0
         self.mean_current = None
         self.PulsingZeroCrossing = []
         self.CurrentMeanArray = []        
-        self.PulsCurrentBuffer = []        
+        self.PulsCurrentBuffer = []
+        self.PulsVoltageBuffer = []       
         self.PulsOvershootMax = []
         self.PulsOvershootMin = []
         self.PulsUndershootMax = []
@@ -432,14 +449,49 @@ class DW_Algorithm:
         self.PulsCrossingDownwards = []
         self.hasProcessedVoltages = False
         self.PulsCrossingUpwardsVoltage = []
-        self.PulsCrossingDownwardsVoltage = []
+        self.PulsCrossingDownwardsVoltage = []        
         self.kmeansFlag = 0
+        self.thresh = 0
+
+        # Initialize additional variables for real-time mode
+        self.last_pulse_type = None  # 'rising' or 'falling'
+        self.last_pulse_start_index = None
+        self.high_durations = []
+        self.low_durations = []
         
         # Heat Input
         self.heat_input_list = []
 
+        #Z-axis calculation
+        self.ZCalib = np.array([])
+        self.Z_axis_calib = np.array([]) 
+        self.sensor_slope = 10.4  # Calibration slope
+        self.Z_axis_min = None
+        self.Z_axis_State = None
+        self.Z_axis_b_values = np.array([])
+        self.calibration_times = 0
+        self.Z_axis_b = np.array([])
+        self.AVC_Touch = 0
 
-        
+        # Initialize variables
+        self.init_pos_buffer = []
+        self.positionFlag = 0
+        self.mean_dist_value = 0
+        self.Loc = []
+        self.period_time_detrended = 0
+        self.positionFlagCollect = 0
+        self.num_samples = None
+        self.movement_status = []
+        self.position_status = 0
+        self.velocity_status = 0
+        self.position_change = 0
+        self.chunks_processed_loc = 0  
+        self.last_step_index = 0       
+        self.velocity_list = []        
+
+        # Velocity
+        self.last_step_index = -1
+        self.velocity_list = []
 
         
         self.condition_dict = {'ASA': 0, 'AON': 0, 'ASL': 0, 'ASM': 0, 'AST': 0, 'ASF': 0, 'IMO': 0, 'POL': 0, 'AUA':0, 'TUR':0, 'GCI':0, 'GFR':0, 'ASQ':0, 'PT1':0, 'PT2':0, 'PI1':0, 'PI2':0, 'PV1':0, 'PV2':0}

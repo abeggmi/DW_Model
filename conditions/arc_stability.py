@@ -39,6 +39,11 @@ def arc_off(self):
         self.period_time_detrended = 0
         self.positionFlagCollect = 0
         self.kmeansFlag = 0
+        self.ignition_voltage_state = None
+        self.analyse_counter = 0
+        self.diff_voltage = []
+        self.start_voltage = []
+        self.candidate_indices = []
 
         self.ZCalib = np.array([])
         keys_to_reset = ['AON', 'ASM', 'ASA', 'ASL', 'ASF', 'AST', 'TUR', 'AUA', 'GFR', 'GCI', 'ASQ', 'PT1', 'PT2', 'PI1', 'PI2']

@@ -40,6 +40,9 @@ def pulsing(self, voltage_data, current_data):
 
         # Check if buffer has enough data
         if len(self.PulsCurrentBuffer) >= 50000 and self.kmeansFlag == 0:
+            pulsing = 1 if np.max(self.PulsCurrentBuffer) - np.min(self.PulsCurrentBuffer) > 5 else 0
+            if pulsing == 0:
+                return
             # Extract the last 100000 data points
             np.set_printoptions(threshold=sys.maxsize)
             current_buffer = np.array(self.PulsCurrentBuffer[-50000:][::downsampling_factor])
