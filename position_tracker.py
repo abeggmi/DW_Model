@@ -172,10 +172,6 @@ class PositionTracker:
             
 
 
-
-
-
-
     def process_z_axis_data(self, z_axis_buffer, voltage_data, condition_dict):
         z_data_chunk = np.array(z_axis_buffer)  
         

@@ -1,6 +1,6 @@
 
 
-
+"""
    
     def pulsing(self, voltage_data, current_data, condition_dict):        
         pulsing = 1 if np.max(self.meanCurrentAbs[-10:]) - np.min(self.meanCurrentAbs[-10:]) > 5 and self.condition_dict['IMO'] == 1 else 0
@@ -126,4 +126,4 @@
                     self.condition_dict['PT1'] = float(round(np.mean(t1_values), 5) if t1_values else 0)
                     self.condition_dict['PT2'] = float(round(np.mean(t2_values), 5) if t2_values else 0)
                     self.kmeansFlag = 1
-
+"""
