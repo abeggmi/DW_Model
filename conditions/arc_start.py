@@ -195,7 +195,6 @@ def arc_touch_start_quality(self, voltage_data):
                 self.condition_dict['ASQ'] = 1
             else:
                 self.condition_dict['ASQ'] = 0
-            print("running")
             self.ignition_voltage_state = "Done"
 
     
