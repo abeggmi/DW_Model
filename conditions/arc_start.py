@@ -54,7 +54,6 @@ Comments:
 
 
 def arc_on(self):
-    def arc_on(self):
 """
     Arc On Algorithm:
     Determines when the welding arc is established and sets the `Arc On` flag. 
@@ -71,11 +70,6 @@ Comments:
     - The arc is established when the most recent 10 entries in `self.ArcOnCriteria` are all `True`.
     - To perform the Arc On algorithm, we use a delay of 10 chunks after Arc Start Attempt. (`sum(self.ArcAttemptTrack) >= 10`). (This is used as a delay of 0.25 seconds after ASA)
 """
-    Comments:
-        - The arc is established when the most recent 10 entries in `self.ArcOnCriteria` are all `True`.
-        - To perform the Arc On algorithm, we use a delay of 10 chunks after Arc Start Attempt. (`sum(self.ArcAttemptTrack) >= 10`). (This is used as a delay of 0.25 seconds after ASA)
-    """
-
     #Append a boolean to the self.ArcOnCriteria list indicating whether the latest mean absolute voltage is in the desired voltage range    
     self.ArcOnCriteria.append(3 < self.meanVoltageAbs[-1] < 35)   
     #Check if the Arc On condition are met:
