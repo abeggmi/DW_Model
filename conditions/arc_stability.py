@@ -33,7 +33,6 @@ def arc_off(self):
         self.CurrentMeanArray = []
         self.mean_dist_value = 0
         self.PulsCurrentBuffer = []
-        self.Z_axis_State = None
         self.init_pos_buffer = []
         self.positionFlag = 0
         self.period_time_detrended = 0
@@ -45,8 +44,18 @@ def arc_off(self):
         self.start_voltage = []
         self.candidate_indices = []
 
+        #Z-axis calculation
         self.ZCalib = np.array([])
+        self.Z_axis_calib = np.array([]) 
+        self.Z_axis_min = None
+        self.Z_axis_State = None
+        self.Z_axis_b_values = np.array([])
+        self.calibration_times = 0
+        self.Z_axis_b = np.array([])
         self.AVC_Touch = 0
+        
         keys_to_reset = ['AON', 'ASM', 'ASA', 'ASL', 'ASF', 'AST', 'TUR', 'AUA', 'GFR', 'GCI', 'ASQ', 'PT1', 'PT2', 'PI1', 'PI2','PV1','PV2']
         for key in keys_to_reset:
             self.condition_dict[key] = 0    
+
+
