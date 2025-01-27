@@ -1,5 +1,7 @@
 import numpy as np
 
+
+def arc_start_attempt(self, voltage_buffer, chunks_processed):
 """
 Arc Start Attempt algorithm:
 Detects and classifies an arc start attempt as either a High-Frecuency (HF)  start or a Touch Start (TS), based on voltage levels. 
@@ -17,9 +19,6 @@ Comments:
     - Sequences are analyzed using convolution with a window size of 3, to avoid detection by outliers. In this case a filter is not used to avoid performance intensive filtering.
         Additionally, this code was developed at the beginning of the project, and we did not know about the signal quality in the ignition peak for diffent cases.
 """
-
-
-def arc_start_attempt(self, voltage_buffer, chunks_processed):
     if self.condition_dict['ASA'] == 0 and self.condition_dict['AON'] == 0:
         #Define High-Frequency (HF) condition, voltage is higher than 85V then is HF arc start
         condHF = ((voltage_buffer > 85)) | ((voltage_buffer < -85))
@@ -52,6 +51,7 @@ def arc_start_attempt(self, voltage_buffer, chunks_processed):
             self.condition_dict['ASA'] = 1
             self.condition_dict['ASM'] = 2
 
+def arc_on(self):
 """
 Arc On Algorithm:
 Determines when the welding arc is established and sets the `Arc On` flag. 
@@ -68,9 +68,6 @@ Comments:
     - The arc is established when the most recent 10 entries in `self.ArcOnCriteria` are all `True`.
     - To perform the Arc On algorithm, we use a delay of 10 chunks after Arc Start Attempt. (`sum(self.ArcAttemptTrack) >= 10`). (This is used as a delay of 0.25 seconds after ASA)
 """
-
-
-def arc_on(self):
     #Append a boolean to the self.ArcOnCriteria list indicating whether the latest mean absolute voltage is in the desired voltage range    
     self.ArcOnCriteria.append(3 < self.meanVoltageAbs[-1] < 35)   
     #Check if the Arc On condition are met:
@@ -79,6 +76,8 @@ def arc_on(self):
         self.condition_dict['ASF'] = 0 #Indicates the end of the startup phase
 
 
+
+def arc_start_quality(self, voltage_data):
 """
 Arc Start Quality algorithm:
 This ASQ algorithm is only able to assess the quality of the arc start for High-Frecuency arc starts.
@@ -103,7 +102,6 @@ Comments:
     - The algorithm uses the `samples_needed_for_roc` parameter to determine how many samples do we need to collect to compute the RoC.
 """
 
-def arc_start_quality(self, voltage_data):
     #Convert the voltage data to a numpy array for efficient processing
     voltage_data = np.array(voltage_data)
     
@@ -185,7 +183,7 @@ def arc_touch_start_quality(self, voltage_data):
                 end_index = indices_above_threshold[-1]
             # Step 3: Calculate arc start time
             arc_start_time = end_index - start_index
-            if arc_start_time > 5000 and len(indices_above_threshold) < 45:
+            if arc_start_time > 5000 and len(indices_above_threshold) < 50:
                 arc_start_time = 0
             # Step 4: Store the result in the condition dictionary
             if arc_start_time > 4000:
