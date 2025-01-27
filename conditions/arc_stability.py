@@ -46,6 +46,7 @@ def arc_off(self):
         self.candidate_indices = []
 
         self.ZCalib = np.array([])
-        keys_to_reset = ['AON', 'ASM', 'ASA', 'ASL', 'ASF', 'AST', 'TUR', 'AUA', 'GFR', 'GCI', 'ASQ', 'PT1', 'PT2', 'PI1', 'PI2']
+        self.AVC_Touch = 0
+        keys_to_reset = ['AON', 'ASM', 'ASA', 'ASL', 'ASF', 'AST', 'TUR', 'AUA', 'GFR', 'GCI', 'ASQ', 'PT1', 'PT2', 'PI1', 'PI2','PV1','PV2']
         for key in keys_to_reset:
             self.condition_dict[key] = 0    

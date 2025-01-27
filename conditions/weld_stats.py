@@ -40,8 +40,11 @@ def pulsing(self, voltage_data, current_data):
 
         # Check if buffer has enough data
         if len(self.PulsCurrentBuffer) >= 50000 and self.kmeansFlag == 0:
-            pulsing = 1 if np.max(self.PulsCurrentBuffer) - np.min(self.PulsCurrentBuffer) > 5 else 0
-            if pulsing == 0:
+            std_current = np.std(self.PulsCurrentBuffer)
+            self.pulsing = 1 if std_current > 2.0 else 0
+
+            #pulsing = 1 if np.max(self.PulsCurrentBuffer) - np.min(self.PulsCurrentBuffer) > 20 else 0
+            if self.pulsing == 0:
                 return
             # Extract the last 100000 data points
             np.set_printoptions(threshold=sys.maxsize)
@@ -156,7 +159,7 @@ def pulsing(self, voltage_data, current_data):
             # Set flag to indicate that parameters have been computed
             self.kmeansFlag = 1
 
-    elif self.kmeansFlag == 1:
+    elif self.kmeansFlag == 1 and self.pulsing == 1:
         # State 2: Running Mode
         # --- Pulse Duration Calculations (PT1 and PT2) ---
         # Use only the latest 1000 values of current_data

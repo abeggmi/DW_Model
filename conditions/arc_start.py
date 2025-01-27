@@ -51,11 +51,14 @@ Comments:
             self.condition_dict['ASA'] = 1
             self.condition_dict['ASM'] = 2
 
+
+
 def arc_on(self):
+    def arc_on(self):
 """
-Arc On Algorithm:
-Determines when the welding arc is established and sets the `Arc On` flag. 
-This algorithm uses the mean absolute voltage values to detect when the arc is established and updates the condition dictionary self.condition_dict` indicating the arc status.
+    Arc On Algorithm:
+    Determines when the welding arc is established and sets the `Arc On` flag. 
+    This algorithm uses the mean absolute voltage values to detect when the arc is established and updates the condition dictionary self.condition_dict` indicating the arc status.
 
 Flags:
     - `self.condition_dict['AON']`: Set to 1 when the arc is established.
@@ -68,6 +71,11 @@ Comments:
     - The arc is established when the most recent 10 entries in `self.ArcOnCriteria` are all `True`.
     - To perform the Arc On algorithm, we use a delay of 10 chunks after Arc Start Attempt. (`sum(self.ArcAttemptTrack) >= 10`). (This is used as a delay of 0.25 seconds after ASA)
 """
+    Comments:
+        - The arc is established when the most recent 10 entries in `self.ArcOnCriteria` are all `True`.
+        - To perform the Arc On algorithm, we use a delay of 10 chunks after Arc Start Attempt. (`sum(self.ArcAttemptTrack) >= 10`). (This is used as a delay of 0.25 seconds after ASA)
+    """
+
     #Append a boolean to the self.ArcOnCriteria list indicating whether the latest mean absolute voltage is in the desired voltage range    
     self.ArcOnCriteria.append(3 < self.meanVoltageAbs[-1] < 35)   
     #Check if the Arc On condition are met:
@@ -192,6 +200,7 @@ def arc_touch_start_quality(self, voltage_data):
                 self.condition_dict['ASQ'] = 1
             else:
                 self.condition_dict['ASQ'] = 0
+            self.ignition_voltage_state = "Done"
 
     
 

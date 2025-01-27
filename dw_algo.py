@@ -96,6 +96,7 @@ class DW_Algorithm:
         
         # Pulsing
         self.chunks_processed = 0
+        self.pulsing = 0
         self.mean_current = None
         self.PulsingZeroCrossing = []
         self.CurrentMeanArray = []        
@@ -382,6 +383,7 @@ class DW_Algorithm:
         # Reset data buffers
         self.data_handler.reset()
         self.position_tracker.reset()
+        self.state_machine.reset()
 
 
         #Global Metrics
