@@ -173,6 +173,9 @@ class PositionTracker:
 
 
     def process_z_axis_data(self, z_axis_buffer, voltage_data, condition_dict):
+        if voltage_data.size == 0 or z_axis_buffer.size == 0:
+            # Insufficient data to process
+            return
         z_data_chunk = np.array(z_axis_buffer)  
         
         if self.Z_axis_min is None: #self.Al_min is the constant b in the equation y=a*x+b. If we don't have that number, only y=a*x is saved
@@ -206,6 +209,7 @@ class PositionTracker:
             self.AVC_Touch = np.abs(self.Z_axis_b[-1] - self.Z_axis_min)
             if len(self.Z_axis_b_values) == 1: #we storage all the b values for further calculations. Additionally works as a calibration counter, to apply the calibration for all the previous data only in the first peak. 
                 self.Z_axis_calib = self.Z_axis_calib - self.Z_axis_b[-1]  #We take the raw signal multiplied by the slope y=a*x and add b (calibration constant) to all previuos array indices.
+                
 
 
     
