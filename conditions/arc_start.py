@@ -1,5 +1,5 @@
 import numpy as np
-
+import scipy.signal as signal
 
 def arc_start_attempt(self, voltage_buffer, chunks_processed):
 
@@ -101,44 +101,34 @@ def arc_touch_start_quality(self, voltage_data):
     # Step 2: Check conditions and update ignition voltage state
     if self.condition_dict['ASM'] == 2 and np.any(voltage_data < 5) and self.ignition_voltage_state is None:
         self.ignition_voltage_state = "Touch"
-    elif np.mean(voltage_data > 5) and self.ignition_voltage_state == "Touch":
+    
+    if np.mean(voltage_data > 5) and self.ignition_voltage_state == "Touch":
         diff_voltage_chunk = np.diff(voltage_data)
         self.start_voltage.extend(voltage_data)
         self.diff_voltage.extend(diff_voltage_chunk)
         self.analyse_counter += 1 # count 250 ms and then analyse the data.
-        if self.analyse_counter == 8:
+        if self.analyse_counter == 16:
             self.ignition_voltage_state = "Analysing"  # Transition to the "Analysing" state after 10 chunks or 0.25 seconds
 
     if self.ignition_voltage_state == "Analysing":
         diff_voltage_array = np.array(self.diff_voltage)  # Convert the global derivative list to a NumPy array
         voltage_array = np.array(self.start_voltage) 
-        threshold = 0.09  # Threshold indicating the slope limits to find starting and ending point of the plateau
+        threshold = 2  # Threshold indicating the slope limits to find starting and ending point of the plateau
         indices_above_voltage = np.where(voltage_array < 5)[0]
         indices_above_threshold = np.where(diff_voltage_array > threshold)[0]  # Find all indices where the derivative exceeds the threshold
         if len(indices_above_threshold) > 0:  # Ensure there are valid indices above the threshold
-            # Step 1: Process indices to find start_index
-            start_index = indices_above_voltage[-1]  # Default to the first index
-            # Step 2: Find end_index based on gaps > 2000
-            end_index = None
-            for i in range(len(indices_above_threshold) - 1):
-                if (indices_above_threshold[i + 1] - indices_above_threshold[i]) > 2000:
-                    end_index = indices_above_threshold[i + 1]
-                    break
-            # If no large gap is found, use the last index as the end_index
-            if end_index is None:
-                end_index = indices_above_threshold[-1]
-            # Step 3: Calculate arc start time
-            arc_start_time = end_index - start_index
-            if arc_start_time > 5000 and len(indices_above_threshold) < 50:
-                arc_start_time = 0
-            # Step 4: Store the result in the condition dictionary
-            if arc_start_time > 4000:
-                self.condition_dict['ASQ'] = arc_start_time
-            elif (500 < arc_start_time) and (arc_start_time < 4000):
-                self.condition_dict['ASQ'] = arc_start_time
-            else:
-                self.condition_dict['ASQ'] = arc_start_time
-            self.ignition_voltage_state = "Done"
+            start_index = indices_above_voltage[-1] + 100 # Default to the first index + 20 to ensure we don't analyse the up-flank
+            end_index = indices_above_threshold[-1] - 500
+            voltage_array = voltage_array[start_index:end_index]
+            self.ignition_voltage_state = "Calculating"
+
+    if self.ignition_voltage_state == "Calculating":
+        fs = 40e3
+        voltage_zero_mean = voltage_array - np.mean(voltage_array)
+        freqs, psd = signal.welch(voltage_zero_mean, fs, nperseg=256)
+        fft_integral = np.trapz(psd[freqs <= 5000], freqs[freqs <= 5000])
+        self.condition_dict['ASQT'] = fft_integral*1000
+        self.ignition_voltage_state = "Done"
 
     
 
@@ -149,7 +139,8 @@ def arc_start_failure(self):
             self.condition_dict['ASA'] = 0
             self.condition_dict['ASM'] = 0
             self.condition_dict['AON'] = 0
-            self.condition_dict['ASQ'] = 0 
+            self.condition_dict['ASQ'] = 0
+            self.condition_dict['ASQT'] = 0
             return True  
     elif self.condition_dict['ASM'] == 2:
         if sum(self.ArcAttemptTrack) == 400 and not self.condition_dict['AON']:
@@ -157,6 +148,7 @@ def arc_start_failure(self):
             self.condition_dict['ASA'] = 0
             self.condition_dict['ASM'] = 0
             self.condition_dict['AON'] = 0
-            self.condition_dict['ASQ'] = 0 
+            self.condition_dict['ASQ'] = 0
+            self.condition_dict['ASQT'] = 0 
             return True             
     return False   

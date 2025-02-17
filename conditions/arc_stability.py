@@ -32,6 +32,7 @@ def arc_off(self):
         self.PulsingZeroCrossing = []
         self.CurrentMeanArray = []
         self.mean_dist_value = 0
+        self.PulsVoltageBuffer = []
         self.PulsCurrentBuffer = []
         self.Z_axis_State = None
         self.init_pos_buffer = []
@@ -44,9 +45,34 @@ def arc_off(self):
         self.diff_voltage = []
         self.start_voltage = []
         self.candidate_indices = []
-
+        
+        
+        self.ArcAttemptTrack = []
+        self.VoltageStd = []
+        self.maxVoltageValue = []
+        self.minVoltageValue = []
+        self.meanToothrack = []
+        self.ArcOnCriteria = []
+        self.Slope_Criteria = []
+        self.CurrentSign = []
+        self.GasFlowCriteria = []
+        self.PulsOvershootMax = []
+        self.PulsOvershootMin = []
+        self.PulsUndershootMax = []
+        self.PulsUndershootMin = []
+        self.PulsCrossingUpwards = []
+        self.PulsCrossingDownwards = []
+        self.PulsCrossingUpwardsVoltage = []
+        self.PulsCrossingDownwardsVoltage = []
+        self.high_durations = []
+        self.low_durations = []
+        self.heat_input_list = []
+        self.movement_status = []
+        self.velocity_list = []
+        
         self.ZCalib = np.array([])
         self.AVC_Touch = 0
-        keys_to_reset = ['AON', 'ASM', 'ASA', 'ASL', 'ASF', 'AST', 'TUR', 'AUA', 'GFR', 'GCI', 'ASQ', 'PT1', 'PT2', 'PI1', 'PI2','PV1','PV2']
+        keys_to_reset = ['AON', 'ASM', 'ASA', 'ASL', 'ASF', 'AST', 'IMO', 'TUR', 'POL', 'AUA', 'GFR', 'GCI', 'ASQ', 'ASQT', 'PT1', 'PT2', 'PI1', 'PI2','PV1','PV2']
         for key in keys_to_reset:
             self.condition_dict[key] = 0    
+            

@@ -31,21 +31,25 @@ def pulsing(self, voltage_data, current_data):
 
     # State 1: Listening (Buffering)
     #pulsing = 1 if np.max(self.meanCurrentAbs[-10:]) - np.min(self.meanCurrentAbs[-10:]) > 5 and self.condition_dict['IMO'] == 1 else 0
-    
-    #if self.condition_dict['AON'] == 1 and (self.chunks_processed - self.ASATime) > 300 and self.kmeansFlag == 0 and pulsing == 1:
-    if self.condition_dict['AON'] == 1 and (self.chunks_processed - self.ASATime) > 300 and self.kmeansFlag == 0:
+
+    if self.condition_dict['AON'] == 1 and (self.chunks_processed - self.ASATime) > 300 and self.kmeansFlag == 0 and (self.pulsing == 1 or self.pulsing == 0):
+
         # Append current_data and voltage_data to buffers
         self.PulsCurrentBuffer.extend(current_data[-1000:])
         self.PulsVoltageBuffer.extend(voltage_data[-1000:])
-
+        if len(self.PulsCurrentBuffer) >= 10000 and self.kmeansFlag == 0:
+            self.pulsing = 1 if np.max(self.PulsCurrentBuffer) - np.min(self.PulsCurrentBuffer) > 20 else 2
+            print('Pulsing state:', self.pulsing)
+        
         # Check if buffer has enough data
-        if len(self.PulsCurrentBuffer) >= 50000 and self.kmeansFlag == 0:
+        if len(self.PulsCurrentBuffer) >= 50000 and self.kmeansFlag == 0 and self.pulsing == 1:
+            
             std_current = np.std(self.PulsCurrentBuffer)
             self.pulsing = 1 if std_current > 2.0 else 0
 
             #pulsing = 1 if np.max(self.PulsCurrentBuffer) - np.min(self.PulsCurrentBuffer) > 20 else 0
-            if self.pulsing == 0:
-                return
+            #if self.pulsing == 0:
+            #    return
             # Extract the last 100000 data points
             np.set_printoptions(threshold=sys.maxsize)
             current_buffer = np.array(self.PulsCurrentBuffer[-50000:][::downsampling_factor])
