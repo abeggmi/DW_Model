@@ -8,9 +8,10 @@ from DW_Model.dw_stats import DW_Stats
 
 class DWModel:
     
-    def __init__(self, config):
+    def __init__(self, config, specification):
         self.mode = 0        # 0: normal, 1: orbital
         self.config = config
+        self.specification = specification
         self.dw_stats = DW_Stats()
                 
         if self.mode == 0:      # Select the algorithm based on the mode at initialization
@@ -35,6 +36,10 @@ class DWModel:
         
     def setConfig(self,config):
         self.config = config
+
+    def setSpec(self,spec):
+        self.specification = spec
+        self.dw_algorithm.set_specification(self.specification['parameter'])
         
     def startMeasurement(self): # only used in live mode
         

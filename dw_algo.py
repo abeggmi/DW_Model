@@ -129,6 +129,7 @@ class DW_Algorithm:
         self.condition_dict = {'ASA': 0, 'AON': 0, 'ASL': 0, 'ASM': 0, 'AST': 0, 'ASF': 0, 'IMO': 0, 'POL': 0, 'AUA':0, 'TUR':0, 'GCI':0, 'GFR':0, 'ASQ':0, 'PT1':0, 'PT2':0, 'PI1':0, 'PI2':0, 'PV1':0, 'PV2':0}
         self.threshold = {'HFUL': 85, 'TSUL':35, 'TSUH':80, 'USLP':0.001, 'TAVE': 0.015, 'TRAN': 5}
         self.stats_dict = {}
+        self.specification = {}
 
 
     def run(self, voltage_data=None, current_data=None, toothrack_buffer=None, z_axis_buffer=None, orb_voltage_data=None, orb_switch_data=None, orb_tacho_data=None):
@@ -175,6 +176,15 @@ class DW_Algorithm:
     def set_stats_dict(self,stats_dict):
         self.stats_dict=stats_dict
 
+    def set_specification(self, specification):
+        self.specification.clear()
+        for spec in specification:
+            self.specification[spec['name']] = {
+                'value': spec['expected_value'],
+                'precision': spec['required_precision']
+            }
+        print(self.specification)
+
     
     def time_ticker(self):
         self.chunks_processed += 1
@@ -211,6 +221,7 @@ class DW_Algorithm:
         self.arc_off(voltage_buffer, condition_dict)
         #self.pulsing(voltage_buffer, current_buffer, condition_dict)
         self.pulsingV2(voltage_buffer, current_buffer, condition_dict)
+        self.in_specification(condition_dict)
         self.position(toothrack_buffer)        
         self.local_velocity()
         self.weldhead_movement_detection()
@@ -461,7 +472,7 @@ class DW_Algorithm:
             self.kmeansFlag = 0
 
             self.ZCalib = np.array([])
-            keys_to_reset = ['AON', 'ASM', 'ASA', 'ASL', 'ASF', 'AST', 'TUR', 'AUA', 'GFR', 'GCI', 'ASQ', 'PT1', 'PT2', 'PI1', 'PI2']
+            keys_to_reset = ['AON', 'ASM', 'ASA', 'ASL', 'ASF', 'AST', 'TUR', 'AUA', 'GFR', 'GCI', 'ASQ', 'PT1', 'PT2', 'PI1', 'PI2', 'SPC']
             for key in keys_to_reset:
                 condition_dict[key] = 0    
         
@@ -517,7 +528,44 @@ class DW_Algorithm:
             condition_dict['AUA'] = 2    #Arc Voltage to high
         elif all(3 < voltage < 15 for voltage in self.meanVoltage[-20:]) and condition_dict['IMO'] == 1:   # Voltage has to be betweeo 3 and 15 for 0.5 s. 
             condition_dict['AUA'] = 0 
-            
+
+    def in_specification(self, condition_dict):
+        in_spec_state = 2
+        
+        for key, params in self.specification:
+            match(key):
+                case 'Low Pulse Voltage':
+                    if abs(condition_dict["PV1"] - params['value']) > params['precision']:
+                        in_spec_state = 1
+                
+                case 'High Pulse Voltage':
+                    if abs(condition_dict["PV2"] - params['value']) > params['precision']:
+                        in_spec_state = 1
+
+                
+                case 'Low Pulse Current':
+                    if abs(condition_dict["PI1"] - params['value']) > params['precision']:
+                        in_spec_state = 1
+
+                
+                case 'High Pulse Current':
+                    if abs(condition_dict["PI2"] - params['value']) > params['precision']:
+                        in_spec_state = 1
+
+                
+                case 'Low Pulse Time':
+                    if abs(condition_dict["PT1"] - params['value']) > params['precision']:
+                        in_spec_state = 1
+
+                
+                case 'High Pulse Time':
+                    if abs(condition_dict["PT2"] - params['value']) > params['precision']:
+                        in_spec_state = 1
+                
+                case _:
+                    print("Unknown specification parameter encountered in 'in_specification' check")
+
+        condition_dict['SPC'] = in_spec_state
             
     
     def arc_start_failure(self):
@@ -538,7 +586,7 @@ class DW_Algorithm:
                 self.condition_dict['AON'] = 0
                 self.condition_dict['ASQ'] = 0 
                 return True             
-        return False    
+        return False
             
     def acdc(self, current_data, condition_dict):   
         checkPos = np.any(current_data[-1000:] > 0.1)
