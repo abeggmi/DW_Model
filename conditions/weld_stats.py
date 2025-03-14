@@ -293,32 +293,50 @@ def in_specification(self):
             for key, params in self.specification.items():
                 match(key):
                     case 'Low Pulse Voltage':
-                        if self.pulsing == 1 and self.kmeansFlag == 1 and params['enabled'] and abs(self.condition_dict["PV2"] - params['value']) > params['precision']:
-                            in_spec_state = in_spec_state | 2**1
+                        if self.pulsing == 1 and self.kmeansFlag == 1:
+                            if params['enabled'] and abs(self.condition_dict["PV2"] - params['value']) > params['precision']:
+                                in_spec_state = in_spec_state | 2**1
+                        else:
+                            in_spec_state = 0  # state of pulsing parameters could not be determined, non-pulsing can still overwrite if out of spec.
                     
                     case 'High Pulse Voltage':
-                        if self.pulsing == 1 and self.kmeansFlag == 1 and params['enabled'] and abs(self.condition_dict["PV1"] - params['value']) > params['precision']:
-                            in_spec_state = in_spec_state | 2**2
+                        if self.pulsing == 1 and self.kmeansFlag == 1:
+                            if params['enabled'] and abs(self.condition_dict["PV1"] - params['value']) > params['precision']:
+                                in_spec_state = in_spec_state | 2**2
+                        else:
+                            in_spec_state = 0
 
                     case 'Low Pulse Current':
-                        if self.pulsing == 1 and self.kmeansFlag == 1 and params['enabled'] and abs(self.condition_dict["PI2"] - params['value']) > params['precision']:
-                            in_spec_state = in_spec_state | 2**3
+                        if self.pulsing == 1 and self.kmeansFlag == 1:
+                            if params['enabled'] and abs(self.condition_dict["PI2"] - params['value']) > params['precision']:
+                                in_spec_state = in_spec_state | 2**3
+                        else:
+                            in_spec_state = 0
 
                     case 'High Pulse Current':
-                        if self.pulsing == 1 and self.kmeansFlag == 1 and params['enabled'] and abs(self.condition_dict["PI1"] - params['value']) > params['precision']:
-                            in_spec_state = in_spec_state | 2**4
+                        if self.pulsing == 1 and self.kmeansFlag == 1:
+                            if params['enabled'] and abs(self.condition_dict["PI1"] - params['value']) > params['precision']:
+                                in_spec_state = in_spec_state | 2**4
+                        else:
+                            in_spec_state = 0
 
                     case 'Low Pulse Time':
-                        if self.pulsing == 1 and self.kmeansFlag == 1 and params['enabled'] and abs(self.condition_dict["PT2"] - params['value']) > params['precision']:
-                            in_spec_state = in_spec_state | 2**5
+                        if self.pulsing == 1 and self.kmeansFlag == 1:
+                            if params['enabled'] and abs(self.condition_dict["PT2"] - params['value']) > params['precision']:
+                                in_spec_state = in_spec_state | 2**5
+                        else:
+                            in_spec_state = 0
 
                     case 'High Pulse Time':
-                        if self.pulsing == 1 and self.kmeansFlag == 1 and params['enabled'] and abs(self.condition_dict["PT1"] - params['value']) > params['precision']:
-                            in_spec_state = in_spec_state | 2**6
+                        if self.pulsing == 1 and self.kmeansFlag == 1:
+                            if params['enabled'] and abs(self.condition_dict["PT1"] - params['value']) > params['precision']:
+                                in_spec_state = in_spec_state | 2**6
+                        else:
+                            in_spec_state = 0
 
                     case 'Voltage':
                         if params['enabled'] and (any(abs(voltage - params['value']) > params['precision'] for voltage in self.meanVoltage[-2:])):
-                            in_spec_state = in_spec_state | 2**7
+                            in_spec_state = in_spec_state | 2**7 
 
                     case 'Current':
                         if params['enabled'] and (any(abs(current - params['value']) > params['precision'] for current in self.meanCurrent[-2:])):
