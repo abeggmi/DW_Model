@@ -30,6 +30,7 @@ class DW_Algorithm:
             'acdc': weld_stats.acdc,
             'polarity': weld_stats.polarity,
             'pulsing': weld_stats.pulsing,
+            'specification': weld_stats.in_specification,
             'turbulencePulse': gas_coverage.turbulencePulse,
             'gas_coverage': gas_coverage.gas_coverage,
             'gas_flow_rate': gas_coverage.gas_flow_rate, 
@@ -126,7 +127,7 @@ class DW_Algorithm:
         # Orbital Localisation
         self.orbLoc = []
         
-        self.condition_dict = {'ASA': 0, 'AON': 0, 'ASL': 0, 'ASM': 0, 'AST': 0, 'ASF': 0, 'IMO': 0, 'POL': 0, 'AUA':0, 'TUR':0, 'SPC':0,'GCI':0, 'GFR':0, 'ASQ':0,'ASQT':0, 'PT1':0, 'PT2':0, 'PI1':0, 'PI2':0, 'PV1':0, 'PV2':0}
+        self.condition_dict = {'ASA': 0, 'AON': 0, 'ASL': 0, 'ASM': 0, 'AST': 0, 'ASF': 0, 'IMO': 0, 'POL': 0, 'AUA':0, 'TUR':0, 'SPC':0, 'GCI':0, 'GFR':0, 'ASQ':0,'ASQT':0, 'PT1':0, 'PT2':0, 'PI1':0, 'PI2':0, 'PV1':0, 'PV2':0}
         self.threshold = {'HFUL': 85, 'TSUL':35, 'TSUH':80, 'USLP':0.001, 'TAVE': 0.015, 'TRAN': 5}
         self.stats_dict = {}
         self.specification = {}
@@ -293,6 +294,7 @@ class DW_Algorithm:
                 'voltage_data': self.voltage_buffer[-1000:],
                 'current_data': self.current_buffer[-1000:]
             },
+            'specification': {},
             'heat_input': {}, 
             'gas_coverage': {}, 
         }
@@ -500,5 +502,5 @@ class DW_Algorithm:
         self.velocity_list = []
 
         
-        self.condition_dict = {'ASA': 0, 'AON': 0, 'ASL': 0, 'ASM': 0, 'AST': 0, 'ASF': 0, 'IMO': 0, 'POL': 0, 'AUA':0, 'TUR':0, 'GCI':0, 'GFR':0, 'ASQ':0,'ASQT':0, 'PT1':0, 'PT2':0, 'PI1':0, 'PI2':0, 'PV1':0, 'PV2':0}
+        self.condition_dict = {'ASA': 0, 'AON': 0, 'ASL': 0, 'ASM': 0, 'AST': 0, 'ASF': 0, 'IMO': 0, 'POL': 0, 'AUA':0, 'TUR':0, 'SPC':0, 'GCI':0, 'GFR':0, 'ASQ':0,'ASQT':0, 'PT1':0, 'PT2':0, 'PI1':0, 'PI2':0, 'PV1':0, 'PV2':0}
         self.threshold = {'HFUL': 85, 'TSUL':35, 'TSUH':80, 'USLP':0.001, 'TAVE': 0.025, 'TRAN': 5}

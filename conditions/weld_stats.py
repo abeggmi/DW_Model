@@ -286,34 +286,34 @@ def compute_plateau_mean(segments, blur_filter, eps_threshold, denoise_length):
     # If results are empty, return None to indicate no new plateau value found
     return np.mean(results) if results else None
 
-def in_specification(self, specification):
+def in_specification(self):
         in_spec_state = 0
         if self.condition_dict['AON'] == 1:
             in_spec_state = 1
-            for key, params in specification.items():
+            for key, params in self.specification.items():
                 match(key):
                     case 'Low Pulse Voltage':
-                        if params['enabled'] and abs(self.condition_dict["PV1"] - params['value']) > params['precision']:
+                        if self.pulsing == 1 and self.kmeansFlag == 1 and params['enabled'] and abs(self.condition_dict["PV2"] - params['value']) > params['precision']:
                             in_spec_state = in_spec_state | 2**1
                     
                     case 'High Pulse Voltage':
-                        if params['enabled'] and abs(self.condition_dict["PV2"] - params['value']) > params['precision']:
+                        if self.pulsing == 1 and self.kmeansFlag == 1 and params['enabled'] and abs(self.condition_dict["PV1"] - params['value']) > params['precision']:
                             in_spec_state = in_spec_state | 2**2
 
                     case 'Low Pulse Current':
-                        if params['enabled'] and abs(self.condition_dict["PI1"] - params['value']) > params['precision']:
+                        if self.pulsing == 1 and self.kmeansFlag == 1 and params['enabled'] and abs(self.condition_dict["PI2"] - params['value']) > params['precision']:
                             in_spec_state = in_spec_state | 2**3
 
                     case 'High Pulse Current':
-                        if params['enabled'] and abs(self.condition_dict["PI2"] - params['value']) > params['precision']:
+                        if self.pulsing == 1 and self.kmeansFlag == 1 and params['enabled'] and abs(self.condition_dict["PI1"] - params['value']) > params['precision']:
                             in_spec_state = in_spec_state | 2**4
 
                     case 'Low Pulse Time':
-                        if params['enabled'] and abs(self.condition_dict["PT1"] - params['value']) > params['precision']:
+                        if self.pulsing == 1 and self.kmeansFlag == 1 and params['enabled'] and abs(self.condition_dict["PT2"] - params['value']) > params['precision']:
                             in_spec_state = in_spec_state | 2**5
 
                     case 'High Pulse Time':
-                        if params['enabled'] and abs(self.condition_dict["PT2"] - params['value']) > params['precision']:
+                        if self.pulsing == 1 and self.kmeansFlag == 1 and params['enabled'] and abs(self.condition_dict["PT1"] - params['value']) > params['precision']:
                             in_spec_state = in_spec_state | 2**6
 
                     case 'Voltage':

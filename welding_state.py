@@ -7,7 +7,7 @@ class WeldingStateMachine:
         self.stage_conditions = {
             'Preflow': ['arc_start_attempt', 'arc_start_quality','heat_input', 'arc_touch_start_quality'],
             'Arc Start Phase': ['arc_on', 'arc_start_quality', 'arc_touch_start_quality', 'arc_start_failure', 'turbulencePulse','heat_input','gas_coverage', 'arc_stable', 'arc_off', 'acdc', 'polarity', 'pulsing'],
-            'Welding': ['arc_on', 'arc_touch_start_quality', 'arc_stable', 'arc_start_failure', 'arc_off','heat_input', 'acdc', 'polarity', 'pulsing', 'turbulencePulse','gas_coverage', 'heat_input'],
+            'Welding': ['arc_on', 'arc_touch_start_quality', 'arc_stable', 'arc_start_failure', 'arc_off','heat_input', 'acdc', 'polarity', 'pulsing', 'specification', 'turbulencePulse','gas_coverage', 'heat_input'],
             
         }
         # Additional attributes if needed
