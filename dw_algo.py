@@ -126,7 +126,7 @@ class DW_Algorithm:
         # Orbital Localisation
         self.orbLoc = []
         
-        self.condition_dict = {'ASA': 0, 'AON': 0, 'ASL': 0, 'ASM': 0, 'AST': 0, 'ASF': 0, 'IMO': 0, 'POL': 0, 'AUA':0, 'TUR':0, 'GCI':0, 'GFR':0, 'ASQ':0, 'PT1':0, 'PT2':0, 'PI1':0, 'PI2':0, 'PV1':0, 'PV2':0}
+        self.condition_dict = {'ASA': 0, 'AON': 0, 'ASL': 0, 'ASM': 0, 'AST': 0, 'ASF': 0, 'IMO': 0, 'POL': 0, 'AUA':0, 'TUR':0, 'SPC':0, 'GCI':0, 'GFR':0, 'ASQ':0, 'PT1':0, 'PT2':0, 'PI1':0, 'PI2':0, 'PV1':0, 'PV2':0}
         self.threshold = {'HFUL': 85, 'TSUL':35, 'TSUH':80, 'USLP':0.001, 'TAVE': 0.015, 'TRAN': 5}
         self.stats_dict = {}
         self.specification = {}
@@ -179,9 +179,11 @@ class DW_Algorithm:
     def set_specification(self, specification):
         self.specification.clear()
         for spec in specification:
+            print(spec)
             self.specification[spec['name']] = {
-                'value': spec['expected_value'],
-                'precision': spec['required_precision']
+                'enabled': bool(spec['active']),
+                'value': float(spec['expected_value']),
+                'precision': float(spec['required_precision'])
             }
         print(self.specification)
 
@@ -221,11 +223,11 @@ class DW_Algorithm:
         self.arc_off(voltage_buffer, condition_dict)
         #self.pulsing(voltage_buffer, current_buffer, condition_dict)
         self.pulsingV2(voltage_buffer, current_buffer, condition_dict)
-        self.in_specification(condition_dict)
         self.position(toothrack_buffer)        
         self.local_velocity()
         self.weldhead_movement_detection()
         self.heat_input()
+        self.in_specification(condition_dict)
         #self.get_rolling_mean()
 
 
@@ -521,7 +523,7 @@ class DW_Algorithm:
             condition_dict['ASL'] = 1
 
 
-    def arc_voltage(self, voltage_data, current_data, condition_dict):
+    def arc_voltage(self, condition_dict):
         if all(voltage < 3 for voltage in self.meanVoltage[-2:]) and self.meanCurrentAbs[-1] > 15 and self.condition_dict['AON'] == 1 and self.condition_dict['AUA'] == 0 and condition_dict['IMO'] == 1:
             condition_dict['AUA'] = 1    #Arc Voltage to low
         elif all(voltage > 15 for voltage in self.meanVoltage[-2:]) and self.meanCurrentAbs[-1] > 15 and self.condition_dict['AON'] == 1 and self.condition_dict['AUA'] == 0 and condition_dict['IMO'] == 1:
@@ -530,40 +532,50 @@ class DW_Algorithm:
             condition_dict['AUA'] = 0 
 
     def in_specification(self, condition_dict):
-        in_spec_state = 2
-        
-        for key, params in self.specification:
-            match(key):
-                case 'Low Pulse Voltage':
-                    if abs(condition_dict["PV1"] - params['value']) > params['precision']:
-                        in_spec_state = 1
-                
-                case 'High Pulse Voltage':
-                    if abs(condition_dict["PV2"] - params['value']) > params['precision']:
-                        in_spec_state = 1
+        in_spec_state = 0
+        if self.condition_dict['AON'] == 1:
+            in_spec_state = 1
+            for key, params in self.specification.items():
+                match(key):
+                    case 'Low Pulse Voltage':
+                        if params['enabled'] and abs(condition_dict["PV1"] - params['value']) > params['precision']:
+                            in_spec_state = in_spec_state | 2**1
+                    
+                    case 'High Pulse Voltage':
+                        if params['enabled'] and abs(condition_dict["PV2"] - params['value']) > params['precision']:
+                            in_spec_state = in_spec_state | 2**2
 
-                
-                case 'Low Pulse Current':
-                    if abs(condition_dict["PI1"] - params['value']) > params['precision']:
-                        in_spec_state = 1
+                    case 'Low Pulse Current':
+                        if params['enabled'] and abs(condition_dict["PI1"] - params['value']) > params['precision']:
+                            in_spec_state = in_spec_state | 2**3
 
-                
-                case 'High Pulse Current':
-                    if abs(condition_dict["PI2"] - params['value']) > params['precision']:
-                        in_spec_state = 1
+                    case 'High Pulse Current':
+                        if params['enabled'] and abs(condition_dict["PI2"] - params['value']) > params['precision']:
+                            in_spec_state = in_spec_state | 2**4
 
-                
-                case 'Low Pulse Time':
-                    if abs(condition_dict["PT1"] - params['value']) > params['precision']:
-                        in_spec_state = 1
+                    case 'Low Pulse Time':
+                        if params['enabled'] and abs(condition_dict["PT1"] - params['value']) > params['precision']:
+                            in_spec_state = in_spec_state | 2**5
 
-                
-                case 'High Pulse Time':
-                    if abs(condition_dict["PT2"] - params['value']) > params['precision']:
-                        in_spec_state = 1
-                
-                case _:
-                    print("Unknown specification parameter encountered in 'in_specification' check")
+                    case 'High Pulse Time':
+                        if params['enabled'] and abs(condition_dict["PT2"] - params['value']) > params['precision']:
+                            in_spec_state = in_spec_state | 2**6
+
+                    case 'Voltage':
+                        if params['enabled'] and (any(abs(voltage - params['value']) > params['precision'] for voltage in self.meanVoltage[-2:])):
+                            in_spec_state = in_spec_state | 2**7
+
+                    case 'Current':
+                        if params['enabled'] and (any(abs(current - params['value']) > params['precision'] for current in self.meanCurrent[-2:])):
+                            in_spec_state = in_spec_state | 2**8
+
+                    case 'velocity':
+                        if params['enabled'] and abs(self.velocity_list[-1] - params['value']) > params['precision']:
+                            in_spec_state = in_spec_state | 2**9
+                    
+                    case _:
+                        print("Unknown specification parameter encountered in 'in_specification' check")
+                        in_spec_state = -1
 
         condition_dict['SPC'] = in_spec_state
             
