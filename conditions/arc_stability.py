@@ -41,9 +41,9 @@ def arc_off(self):
         self.positionFlagCollect = 0
         self.kmeansFlag = 0
         self.ignition_voltage_state = None
-        self.analyse_counter = 0
-        self.diff_voltage = []
+        self._asqt_buffer_counter = 0
         self.start_voltage = []
+        self.start_current = []
         self.candidate_indices = []
         
         

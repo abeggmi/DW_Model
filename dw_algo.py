@@ -90,9 +90,9 @@ class DW_Algorithm:
 
         #Arc touch start Quality
         self.ignition_voltage_state = None
-        self.analyse_counter = 0
-        self.diff_voltage = []
+        self._asqt_buffer_counter = 0
         self.start_voltage = []
+        self.start_current = []
         self.candidate_indices = []
         
         # Pulsing
@@ -281,7 +281,10 @@ class DW_Algorithm:
             'acdc': {'current_data': self.current_buffer[-1000:]},
             'polarity': {},
             'arc_start_quality': {'voltage_data': self.voltage_buffer[-1000:]},
-            'arc_touch_start_quality': {'voltage_data': self.voltage_buffer[-1000:]},
+            'arc_touch_start_quality': {
+                'voltage_data': self.voltage_buffer[-1000:],
+                'current_data': self.current_buffer[-1000:]
+                },
             'turbulencePulse': {},
             'gas_coverage': {},
             'gas_flow_rate': {},
@@ -437,9 +440,9 @@ class DW_Algorithm:
         
         #Arc touch start Quality
         self.ignition_voltage_state = None
-        self.analyse_counter = 0
-        self.diff_voltage = []
+        self._asqt_buffer_counter = 0
         self.start_voltage = []
+        self.start_current = []
         self.candidate_indices = []
 
          # Pulsing

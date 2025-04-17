@@ -1,5 +1,8 @@
 import numpy as np
+import scipy
 import scipy.signal as signal
+from itertools import groupby
+import datetime
 
 def arc_start_attempt(self, voltage_buffer, chunks_processed):
     """
@@ -151,40 +154,135 @@ def arc_start_quality(self, voltage_data):
             self.condition_dict['ASQ'] = np.around(mean_roc, decimals=4)
             self.rate_of_change_calculated = True
 
-
-def arc_touch_start_quality(self, voltage_data):
-    voltage_data = np.array(voltage_data)
-    # Step 2: Check conditions and update ignition voltage state
-    if self.condition_dict['ASM'] == 2 and np.any(voltage_data < 5) and self.ignition_voltage_state is None:
-        self.ignition_voltage_state = "Touch"
+def _predict_rating(voltage_measures, current_measures):
+    # TODO: Move prediction parameters to a config file (possibly based on Source Device)
+    thresh_voltage_noise = 5.0
+    thresh_voltage_noise_interrupt = 7.5
+    thresh_voltage_amp = 0.2
+    thresh_voltage_amp_interrupt = 0.5
+    thresh_voltage_drop = 2.0
+    thresh_voltage_drop_interrupt = 3.0
     
-    if np.mean(voltage_data > 5) and self.ignition_voltage_state == "Touch":
-        diff_voltage_chunk = np.diff(voltage_data)
+    thresh_current_noise = 1.5
+    thresh_current_noise_interrupt = 3
+    thresh_current_amp = 0.0015
+    thresh_current_amp_interrupt = 0.005
+    thresh_current_drop = 1.5
+    thresh_current_drop_interrupt = 2.5
+
+    best_conditions = [
+        voltage_measures[0] < thresh_voltage_noise,
+        voltage_measures[1] < thresh_voltage_amp,
+        voltage_measures[2] < thresh_voltage_drop,
+        current_measures[0] < thresh_current_noise,
+        current_measures[1] < thresh_current_amp,
+        current_measures[2] < thresh_current_drop
+    ]
+
+    interrupt_conditions = [
+        voltage_measures[0] > thresh_voltage_noise_interrupt,
+        voltage_measures[1] > thresh_voltage_amp_interrupt,
+        voltage_measures[2] > thresh_voltage_drop_interrupt,
+        current_measures[0] > thresh_current_noise_interrupt,
+        current_measures[1] > thresh_current_amp_interrupt,
+        current_measures[2] > thresh_current_drop_interrupt
+    ]
+
+    if any(interrupt_conditions):
+        print("Interrupt startup")
+        print(interrupt_conditions)
+        return 1
+    elif all(best_conditions):
+        print("Good start")
+        return 3
+    else:
+        print("Bad start")
+        print(best_conditions)
+        return 2
+
+def arc_touch_start_quality(self, voltage_data, current_data):
+    start = datetime.datetime.now()
+    # TODO: algo params, should be moved to a config file
+    current_threshold_low = 20.0
+    current_threshold_high = 60.0
+    voltage_threshold_low = 5.0
+    voltage_threshold_high = 40.0
+
+    decision_offset = 500
+    border_offset = 100
+
+    fs = 40e3
+
+    voltage_data = np.array(voltage_data)
+    current_data = np.array(current_data)
+    # Step 2: Check conditions and update ignition voltage state
+    if self.condition_dict['ASM'] == 2 and np.any(voltage_data < voltage_threshold_low) and self.ignition_voltage_state is None:
+        self.ignition_voltage_state = "Touch"
+        
+    
+    if self.ignition_voltage_state == "Touch" and np.mean(voltage_data > voltage_threshold_low):
         self.start_voltage.extend(voltage_data)
-        self.diff_voltage.extend(diff_voltage_chunk)
-        self.analyse_counter += 1 # count 250 ms and then analyse the data.
-        if self.analyse_counter == 16:
+        self.start_current.extend(current_data)
+        self._asqt_buffer_counter += 1 # count 250 ms and then analyse the data.
+        if self._asqt_buffer_counter == 16:
             self.ignition_voltage_state = "Analysing"  # Transition to the "Analysing" state after 10 chunks or 0.25 seconds
+            time_touch = datetime.datetime.now() - start
 
     if self.ignition_voltage_state == "Analysing":
-        diff_voltage_array = np.array(self.diff_voltage)  # Convert the global derivative list to a NumPy array
-        voltage_array = np.array(self.start_voltage) 
-        threshold = 2  # Threshold indicating the slope limits to find starting and ending point of the plateau
-        indices_above_voltage = np.where(voltage_array < 5)[0]
-        indices_above_threshold = np.where(diff_voltage_array > threshold)[0]  # Find all indices where the derivative exceeds the threshold
-        if len(indices_above_threshold) > 0:  # Ensure there are valid indices above the threshold
-            start_index = indices_above_voltage[-1] + 100 # Default to the first index + 20 to ensure we don't analyse the up-flank
-            end_index = indices_above_threshold[-1] - 500
-            voltage_array = voltage_array[start_index:end_index]
-            self.ignition_voltage_state = "Calculating"
+        voltage_array = np.array(self.start_voltage)
+        current_array = np.array(self.start_current)
+        filter = [
+            all(voltage_threshold_low < voltage_array[i:i+decision_offset]) and     # Conditions for start of plateau
+            all(voltage_array[i:i+decision_offset] < voltage_threshold_high) and    # Conditions for start of plateau
+            all(current_threshold_low < current_array[i:i+decision_offset]) and     # Conditions for start of plateau
+            all(current_array[i-decision_offset:i] < current_threshold_high)        # Condition to detect end of plateau
+            for i, v in enumerate(voltage_array)
+        ]
+        start_index = np.argmax(filter) + border_offset
+        end_index = len(voltage_array) - np.argmax(filter[::-1]) - border_offset
+        voltage_array = voltage_array[start_index:end_index]
+        current_array = current_array[start_index:end_index]
+        self.ignition_voltage_state = "Calculating"
+        time_analysis = datetime.datetime.now() - start
 
     if self.ignition_voltage_state == "Calculating":
-        fs = 40e3
+        n_points = end_index - start_index
+        n_samp = int(min(fs / 2, n_points / 2))
+        w = signal.windows.blackman(n_points)
+
         voltage_zero_mean = voltage_array - np.mean(voltage_array)
-        freqs, psd = signal.welch(voltage_zero_mean, fs, nperseg=256)
-        fft_integral = np.trapz(psd[freqs <= 5000], freqs[freqs <= 5000])
-        self.condition_dict['ASQT'] = fft_integral*1000
+        current_zero_mean = current_array - np.mean(current_array)
+
+        freqs = scipy.fft.fftfreq(n_points, 1./40000)[:n_samp]
+        voltage_aplitudes = 1 / n_samp * np.abs(scipy.fft.fft(voltage_zero_mean * w)[:n_samp])
+        current_aplitudes = 1 / n_samp * np.abs(scipy.fft.fft(current_zero_mean * w)[:n_samp])
+
+        voltage_integral_filter = freqs < 4000
+        current_integral_filter = np.logical_and(1000 < freqs, freqs < 5000)
+
+        voltage_measures = np.trapz(voltage_aplitudes[voltage_integral_filter], freqs[voltage_integral_filter]), np.max(np.abs(voltage_aplitudes[voltage_integral_filter])), np.max(np.abs([sum(g) for k, g in groupby(np.diff(voltage_array), lambda x: x<0) if k]))
+        current_measures = np.trapz(current_aplitudes[current_integral_filter], freqs[current_integral_filter]), np.max(np.abs(current_aplitudes[current_integral_filter])), np.max(np.abs([sum(g) for k, g in groupby(np.diff(current_array), lambda x: x<0) if k]))
+        print([
+            voltage_measures[0],
+            voltage_measures[1],
+            voltage_measures[2],
+            current_measures[0],
+            current_measures[1],
+            current_measures[2]
+            ])
+        # print(
+        #     f"""
+        #     ASQT Prediction; Voltage noise: {voltage_measures[0]}, Voltage max amplitude: {voltage_measures[1]}, Voltage max drop: {voltage_measures[2]}
+        #     ASQT Prediction; Current noise: {current_measures[0]}, Current max amplitude: {current_measures[1]}, Current max drop: {current_measures[2]}
+        #     """
+        # )
+
+        rating_prediction = _predict_rating(voltage_measures, current_measures)
+        self.condition_dict['ASQT'] = rating_prediction
         self.ignition_voltage_state = "Done"
+        time_calc = datetime.datetime.now() - start
+
+        print(f"Times for ASQT\n\tTouch phase: {time_touch}\n\tAnalysis: {time_analysis}\n\tCalculation: {time_calc}")
 
     
 
