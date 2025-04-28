@@ -379,6 +379,7 @@ class DW_Algorithm:
         self.PulsVoltageBuffer = []
         self.PulsCurrentBuffer = []
         self.Z_axis_State = None
+        self.Z_axis_min = None
         self.Z_axis_calib = np.array([]) 
         self.init_pos_buffer = []
         self.positionFlag = 0
@@ -417,6 +418,7 @@ class DW_Algorithm:
         
         self.ZCalib = np.array([])
         self.AVC_Touch = 0
+        self.calibration_times = 0
         keys_to_reset = ['AON', 'ASM', 'ASA', 'ASL', 'ASF', 'AST', 'IMO', 'TUR', 'POL', 'AUA', 'GFR', 'GCI', 'ASQ', 'ASQT', 'PT1', 'PT2', 'PI1', 'PI2','PV1','PV2']
         for key in keys_to_reset:
             self.condition_dict[key] = 0    
