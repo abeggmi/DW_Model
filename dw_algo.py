@@ -362,6 +362,8 @@ class DW_Algorithm:
         self.condition_dict = {'ASA': 0, 'AON': 0, 'ASL': 0, 'ASM': 0, 'AST': 0, 'ASF': 0, 'IMO': 0, 'POL': 0, 'AUA':0, 'TUR':0, 'SPC':0, 'GCI':0, 'GFR':0, 'ASQ':0,'ASQT':0, 'PT1':0, 'PT2':0, 'PI1':0, 'PI2':0, 'PV1':0, 'PV2':0}
         self.threshold = {'HFUL': 85, 'TSUL':35, 'TSUH':80, 'USLP':0.001, 'TAVE': 0.015, 'TRAN': 5}
 
+        self.on_weld_finished()
+
 
     def on_weld_finished(self):
         self.StartTime = 0
