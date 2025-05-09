@@ -269,7 +269,7 @@ def compute_plateau_mean(segments, blur_filter, eps_threshold, denoise_length):
     """
     results = []
     for seg in segments:
-        if len(seg) >= denoise_length:
+        if len(seg) > denoise_length:
             # Denoise the segment
             seg_denoised = np.convolve(seg, blur_filter, 'valid')
             seg_second_derivative = np.gradient(np.gradient(seg_denoised))
