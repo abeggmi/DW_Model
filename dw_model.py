@@ -54,11 +54,11 @@ class DWModel:
         # create new measurement object
         self.dw_stats.createNewMeasurement()
         
-    def evaluateData(self,voltage_data,current_data,toothrack_data=None, z_axis_data=None, motor_voltage=None,endswitch=None,tacho_data=None):
+    def evaluateData(self,voltage_data,current_data,toothrack_data=None, z_axis_data=None, ground_data=None, motor_voltage=None,endswitch=None,tacho_data=None):
         
         # get conditions for actual chunk
         if (motor_voltage is None):
-            condition_dict = self.dw_algorithm.run(voltage_data,current_data,toothrack_data,z_axis_data)
+            condition_dict = self.dw_algorithm.run(voltage_data=voltage_data,current_data=current_data,toothrack_data=toothrack_data,z_axis_data=z_axis_data,ground_data=ground_data)
         if (motor_voltage is not None and endswitch is not None and tacho_data is not None):
             condition_dict = self.dw_algorithm.run(voltage_data,current_data,motor_voltage,endswitch,tacho_data)
 

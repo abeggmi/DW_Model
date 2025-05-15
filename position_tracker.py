@@ -1,6 +1,8 @@
 # position_tracker.py
 
 import numpy as np
+
+from collections import deque
 from scipy.signal import savgol_filter
 from scipy.fft import fft, fftfreq
 from scipy.signal import detrend
@@ -8,6 +10,9 @@ from scipy.signal import detrend
 class PositionTracker:
     def __init__(self):
         # Initialize variables
+        self.ground_b = []
+        self._ground_position_buffer = deque(maxlen=1000)
+
         self.init_pos_buffer = []
         self.positionFlag = 0
         self.mean_dist_value = 0
@@ -172,7 +177,7 @@ class PositionTracker:
             
 
 
-    def process_z_axis_data(self, z_axis_buffer, voltage_data, condition_dict):
+    def process_z_axis_data_old(self, z_axis_buffer, voltage_data, condition_dict):
         if voltage_data.size == 0 or z_axis_buffer.size == 0:
             # Insufficient data to process
             return
@@ -180,7 +185,7 @@ class PositionTracker:
         
         if self.Z_axis_min is None: #self.Al_min is the constant b in the equation y=a*x+b. If we don't have that number, only y=a*x is saved
             self.Z_axis_calib = np.append(self.Z_axis_calib, 0)
-        else:          
+        else:
             self.Z_axis_calib = np.append(self.Z_axis_calib, z_data_chunk - self.Z_axis_b[-1])
                                 
         if self.Z_axis_State is None and condition_dict['ASA'] == 1 and condition_dict['ASM'] == 2: #add condition_dict['ASM'] == 2, so the arc lenght calibration only runs when a Touch arc start is established.
@@ -209,13 +214,56 @@ class PositionTracker:
             self.AVC_Touch = np.abs(self.Z_axis_b[-1] - self.Z_axis_min)
             if len(self.Z_axis_b_values) == 1: #we storage all the b values for further calculations. Additionally works as a calibration counter, to apply the calibration for all the previous data only in the first peak. 
                 self.Z_axis_calib = self.Z_axis_calib - self.Z_axis_b[-1]  #We take the raw signal multiplied by the slope y=a*x and add b (calibration constant) to all previuos array indices.
-                
 
+    def process_z_axis_data(self, z_axis_buffer, ground_level_buffer, voltage_data, condition_dict):
+        sensor_distance = 135  # [mm]
+        if voltage_data.size == 0 or z_axis_buffer.size == 0:
+            # Insufficient data to process
+            return
+        
+        self._ground_position_buffer.append(np.mean(ground_level_buffer))
+        z_data_chunk = np.array(z_axis_buffer)  
+        
+        if self.Z_axis_min is None: #self.Al_min is the constant b in the equation y=a*x+b. If we don't have that number, only y=a*x is saved
+            self.Z_axis_calib = np.append(self.Z_axis_calib, 0)
+        else:  # Running state after calibration
+            index_offset = np.argmax(np.array(self.Loc) > self.Loc[-1] - sensor_distance)
+            previous_index = -(len(self.Loc) - index_offset)
+            if len(self._ground_position_buffer) > abs(previous_index):
+                self.Z_axis_calib = np.append(self.Z_axis_calib, (z_data_chunk - self.Z_axis_b[-1]) - (self._ground_position_buffer[previous_index] - self.ground_b[-1]))
+                                
+        if self.Z_axis_State is None and condition_dict['ASA'] == 1 and condition_dict['ASM'] == 2: #add condition_dict['ASM'] == 2, so the arc lenght calibration only runs when a Touch arc start is established.
+            self.Z_axis_State = "Listening"
 
-    
+        elif self.Z_axis_State == "Listening":
+            self.ZCalib = np.append(self.ZCalib, z_data_chunk)  #self.Calib is a list of sensor data from the beginning of the peak until AON, used to determine the calibration constant b afterwards.
+            below_10_indices = np.where(voltage_data < 10)[0]
+            if below_10_indices.size > 0 and len(self.Z_axis_b) == 0:
+                first_index_below_10 = below_10_indices[0]
+                z_axis_index = ((first_index_below_10 // 100))
+                self.Z_axis_b = np.append(self.Z_axis_b, z_axis_buffer[z_axis_index])
+                self.ground_b.append(ground_level_buffer[z_axis_index])
+
+            if condition_dict['ASA'] == 1 and condition_dict['AON'] == 1:
+                self.calibration_times += 1
+                if self.calibration_times == 120:
+                    self.Z_axis_State = "Calib"
+
+        elif self.Z_axis_State == "Calib"and len(self.Z_axis_b) >= 1:  #add len(self.Z_axis_b) > 1, so the algorithm will not calibrate the signal if there is no signal.
+            window_size = 11
+            poly_order = 3
+            self.ZCalib = savgol_filter(self.ZCalib, window_size, poly_order) #Savitzky-Golay filter to avoid outliers
+            self.Z_axis_min = np.min(self.ZCalib)  #self.Al_min is the constant b of the ecuation y= a*x + b
+            self.Z_axis_State = "Running"
+            self.Z_axis_b_values = np.append(self.Z_axis_b_values, self.Z_axis_b[-1])
+            self.AVC_Touch = np.abs(self.Z_axis_b[-1] - self.Z_axis_min)
+            if len(self.Z_axis_b_values) == 1: #we storage all the b values for further calculations. Additionally works as a calibration counter, to apply the calibration for all the previous data only in the first peak. 
+                self.Z_axis_calib = self.Z_axis_calib - self.Z_axis_b[-1]  #We take the raw signal multiplied by the slope y=a*x and add b (calibration constant) to all previuos array indices.
 
     def reset(self):
         # Reset all variables to their initial state
+        self.ground_b = []
+        self._ground_position_buffer.clear()
         self.init_pos_buffer = []
         self.positionFlag = 0
         self.mean_dist_value = 0

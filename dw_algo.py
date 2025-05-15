@@ -125,7 +125,7 @@ class DW_Algorithm:
         self.position_tracker.Loc = value
 
 
-    def run(self, voltage_data=None, current_data=None, toothrack_data=None, z_axis_data=None,
+    def run(self, voltage_data=None, current_data=None, toothrack_data=None, z_axis_data=None, ground_data=None,
             orb_voltage_data=None, orb_switch_data=None, orb_tacho_data=None):
       
         # Update data buffers using DataHandler
@@ -134,6 +134,7 @@ class DW_Algorithm:
             current_data=current_data,
             toothrack_data=toothrack_data,
             z_axis_data=z_axis_data,
+            ground_data=ground_data,
             orb_voltage_data=orb_voltage_data,
             orb_switch_data=orb_switch_data,
             orb_tacho_data=orb_tacho_data
@@ -146,6 +147,7 @@ class DW_Algorithm:
         self.current_buffer = np.array(self.data_handler.current_buffer)
         self.toothrack_buffer = np.array(self.data_handler.toothrack_buffer)
         self.z_axis_buffer = np.array(self.data_handler.z_axis_buffer)
+        self.ground_buffer = np.array(self.data_handler.ground_buffer)
         self.orb_voltage_buffer = np.array(self.data_handler.orb_voltage_buffer)
         self.orb_tacho_buffer = np.array(self.data_handler.orb_tacho_buffer)
         self.orb_switch_buffer = np.array(self.data_handler.orb_switch_buffer)
@@ -153,7 +155,8 @@ class DW_Algorithm:
         self.position_tracker.position(toothrack_data, self.condition_dict)
         self.position_tracker.local_velocity(self.chunks_processed_loc)
         self.position_tracker.weldhead_movement_detection(self.meanToothrack, threshold_trend=0.5)
-        self.position_tracker.process_z_axis_data(self.z_axis_buffer, self.voltage_buffer[-1000:], self.condition_dict)
+        #self.position_tracker.process_z_axis_data(self.z_axis_buffer, self.voltage_buffer[-1000:], self.condition_dict)
+        self.position_tracker.process_z_axis_data(self.z_axis_buffer, self.ground_buffer, self.voltage_buffer[-1000:], self.condition_dict)
 
         # Get conditions to check based on current state
         conditions_to_check = self.state_machine.get_conditions_to_check()
