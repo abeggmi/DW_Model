@@ -8,7 +8,8 @@ from scipy.fft import fft, fftfreq
 from scipy.signal import detrend
 
 class PositionTracker:
-    def __init__(self):
+    def __init__(self, technical_configuration):
+        self._technical_configuration = technical_configuration
         # Initialize variables
         self.ground_b = []
         self._ground_position_buffer = deque(maxlen=1000)
@@ -216,7 +217,7 @@ class PositionTracker:
                 self.Z_axis_calib = self.Z_axis_calib - self.Z_axis_b[-1]  #We take the raw signal multiplied by the slope y=a*x and add b (calibration constant) to all previuos array indices.
 
     def process_z_axis_data(self, z_axis_buffer, ground_level_buffer, voltage_data, condition_dict):
-        sensor_distance = 135  # [mm]
+        sensor_distance = float(self._technical_configuration["sensors"]["laser_offset"])  # [mm]
         if voltage_data.size == 0 or z_axis_buffer.size == 0:
             # Insufficient data to process
             return

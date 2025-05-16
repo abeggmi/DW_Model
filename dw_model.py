@@ -8,14 +8,15 @@ from DW_Model.dw_stats import DW_Stats
 
 class DWModel:
     
-    def __init__(self, config, specification):
+    def __init__(self, config, specification, technical_config):
         self.mode = 0        # 0: normal, 1: orbital
         self.config = config
         self.specification = specification
+        self._technical_config = technical_config
         self.dw_stats = DW_Stats()
                 
         if self.mode == 0:      # Select the algorithm based on the mode at initialization
-            self.dw_algorithm = DW_Algorithm()
+            self.dw_algorithm = DW_Algorithm(self._technical_config)
         elif self.mode == 1:
             self.dw_algorithm = DW_Algorithm_orb(self.dw_stats)
 
@@ -27,7 +28,7 @@ class DWModel:
     def setMode(self, mode):
         if (mode==0):
             print("set mode: normal")
-            self.dw_algorithm = DW_Algorithm()  
+            self.dw_algorithm = DW_Algorithm(self._technical_config)  
         else:
             print("set mode: orbital")
             self.dw_algorithm = DW_Algorithm_orb(self.dw_stats)

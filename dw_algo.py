@@ -12,9 +12,11 @@ from DW_Model.conditions import arc_start, arc_stability, weld_stats, gas_covera
 
 
 class DW_Algorithm:
-    def __init__(self, buffer_size=4000):
+    def __init__(self, technical_configuration, buffer_size=4000):
+        self.technical_configuration = technical_configuration
+
         self.data_handler = DataHandler(buffer_size)
-        self.position_tracker = PositionTracker() 
+        self.position_tracker = PositionTracker(self.technical_configuration) 
         self.state_machine = WeldingStateMachine()
        
 
