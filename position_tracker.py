@@ -199,7 +199,7 @@ class PositionTracker:
                 if self.calibration_times == 120:
                     self.Z_axis_State = "Calib"
 
-        elif self.Z_axis_State == "Calib"and len(self.Z_axis_b) > 1:  #add len(self.Z_axis_b) > 1, so the algorithm will not calibrate the dignal if there is no signal.
+        elif self.Z_axis_State == "Calib"and len(self.Z_axis_b) > 0:  #add len(self.Z_axis_b) > 1, so the algorithm will not calibrate the dignal if there is no signal.
             window_size = 11
             poly_order = 3
             self.ZCalib = savgol_filter(self.ZCalib, window_size, poly_order) #Savitzky-Golay filter to avoid outliers

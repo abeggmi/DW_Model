@@ -122,6 +122,40 @@ class DW_Algorithm:
 
         # Heat Input
         self.heat_input_list = []
+        self.ZCalib = np.array([])
+        self.Z_axis_calib = np.array([]) 
+        self.sensor_slope = 10.4  # Calibration slope
+        self.Z_axis_min = None
+        self.Z_axis_State = None
+        self.Z_axis_b_values = np.array([])
+        self.calibration_times = 0
+        self.Z_axis_b = np.array([])
+        self.AVC_Touch = 0
+        
+        self.mean_current = None
+        self.PulsingZeroCrossing = []
+        self.CurrentMeanArray = []        
+        self.PulsCurrentBuffer = []
+        self.PulsVoltageBuffer = []       
+        self.PulsOvershootMax = []
+        self.PulsOvershootMin = []
+        self.PulsUndershootMax = []
+        self.PulsUndershootMin = []       
+        self.PulsCrossingUpwards = []
+        self.PulsCrossingDownwards = []
+        self.hasProcessedVoltages = False
+        self.PulsCrossingUpwardsVoltage = []
+        self.PulsCrossingDownwardsVoltage = []        
+        self.kmeansFlag = 0
+        self.thresh = 0
+        # Initialize additional variables for real-time mode
+        self.last_pulse_type = None  # 'rising' or 'falling'
+        self.last_pulse_start_index = None
+        self.high_durations = []
+        self.low_durations = []
+
+        # Heat Input
+        self.heat_input_list = []
         
         
         # Orbital Localisation
@@ -503,4 +537,68 @@ class DW_Algorithm:
 
         
         self.condition_dict = {'ASA': 0, 'AON': 0, 'ASL': 0, 'ASM': 0, 'AST': 0, 'ASF': 0, 'IMO': 0, 'POL': 0, 'AUA':0, 'TUR':0, 'SPC':0, 'GCI':0, 'GFR':0, 'ASQ':0,'ASQT':0, 'PT1':0, 'PT2':0, 'PI1':0, 'PI2':0, 'PV1':0, 'PV2':0}
-        self.threshold = {'HFUL': 85, 'TSUL':35, 'TSUH':80, 'USLP':0.001, 'TAVE': 0.025, 'TRAN': 5}
+        self.threshold = {'HFUL': 85, 'TSUL':35, 'TSUH':80, 'USLP':0.001, 'TAVE': 0.015, 'TRAN': 5}
+
+
+    def on_weld_finished(self):
+        self.StartTime = 0
+        self.ASATime = 0
+        self.peak_detected = False
+        self.voltage_below_35_time = None
+        self.rate_of_change_calculated = False
+        self.voltage_data_accumulated = np.array([], dtype=float)
+        self.ASA_Criteria = []
+        self.chunks_processed = 0
+        self.mean_current = None
+        self.PulsingZeroCrossing = []
+        self.CurrentMeanArray = []
+        self.mean_dist_value = 0
+        self.PulsVoltageBuffer = []
+        self.PulsCurrentBuffer = []
+        self.init_pos_buffer = []
+        self.positionFlag = 0
+        self.period_time_detrended = 0
+        self.positionFlagCollect = 0
+        self.kmeansFlag = 0
+        self.ignition_voltage_state = None
+        self.analyse_counter = 0
+        self.diff_voltage = []
+        self.start_voltage = []
+        self.candidate_indices = []
+        
+        
+        self.ArcAttemptTrack = []
+        self.VoltageStd = []
+        self.maxVoltageValue = []
+        self.minVoltageValue = []
+        self.meanToothrack = []
+        self.ArcOnCriteria = []
+        self.Slope_Criteria = []
+        self.CurrentSign = []
+        self.GasFlowCriteria = []
+        self.PulsOvershootMax = []
+        self.PulsOvershootMin = []
+        self.PulsUndershootMax = []
+        self.PulsUndershootMin = []
+        self.PulsCrossingUpwards = []
+        self.PulsCrossingDownwards = []
+        self.PulsCrossingUpwardsVoltage = []
+        self.PulsCrossingDownwardsVoltage = []
+        self.high_durations = []
+        self.low_durations = []
+        self.heat_input_list = []
+        self.movement_status = []
+        self.velocity_list = []
+
+        self.position_tracker.reset()
+      
+        self.ZCalib = np.array([])
+        self.AVC_Touch = 0 
+        self.Z_axis_min = None
+        self.Z_axis_State = None
+        self.Z_axis_b_values = np.array([])
+        self.calibration_times = 0
+
+        keys_to_reset = ['AON', 'ASM', 'ASA', 'ASL', 'ASF', 'AST', 'IMO', 'TUR', 'POL', 'AUA', 'GFR', 'GCI', 'ASQ', 'ASQT', 'PT1', 'PT2', 'PI1', 'PI2','PV1','PV2']
+        for key in keys_to_reset:
+            self.condition_dict[key] = 0    

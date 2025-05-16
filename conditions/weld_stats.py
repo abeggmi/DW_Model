@@ -39,7 +39,7 @@ def pulsing(self, voltage_data, current_data):
         self.PulsVoltageBuffer.extend(voltage_data[-1000:])
         if len(self.PulsCurrentBuffer) >= 10000 and self.kmeansFlag == 0:
             self.pulsing = 1 if np.max(self.PulsCurrentBuffer) - np.min(self.PulsCurrentBuffer) > 20 else 2
-            print('Pulsing state:', self.pulsing)
+
         
         # Check if buffer has enough data
         if len(self.PulsCurrentBuffer) >= 50000 and self.kmeansFlag == 0 and self.pulsing == 1:
@@ -273,7 +273,6 @@ def compute_plateau_mean(segments, blur_filter, eps_threshold, denoise_length):
             # Denoise the segment
             seg_denoised = np.convolve(seg, blur_filter, 'valid')
             seg_second_derivative = np.gradient(np.gradient(seg_denoised))
-
             # Identify plateau regions
             mask_flat = np.abs(seg_second_derivative) < eps_threshold
             plateau_values = seg_denoised[mask_flat]
