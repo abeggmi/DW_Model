@@ -6,8 +6,8 @@ class DataHandler:
         self.voltage_buffer = deque(maxlen=buffer_size)
         self.current_buffer = deque(maxlen=buffer_size)    
         self.toothrack_buffer = deque(maxlen=buffer_size)    
-        self.z_axis_buffer = deque(maxlen=int(buffer_size/100))
-        self.ground_buffer = deque(maxlen=int(buffer_size/100))
+        self.z_axis_buffer = deque(maxlen=10)
+        self.ground_buffer = deque(maxlen=10)
         self.orb_voltage_buffer = deque(maxlen=buffer_size)
         self.orb_switch_buffer = deque(maxlen=10)  # Adjusted for different sampling rate
         self.orb_tacho_buffer = deque(maxlen=10)
