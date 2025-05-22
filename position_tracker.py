@@ -12,7 +12,7 @@ class PositionTracker:
         self._technical_configuration = technical_configuration
         # Initialize variables
         self.ground_b = []
-        self._ground_position_buffer = deque(maxlen=1000)
+        self._ground_position_buffer = deque(maxlen=int(float(self._technical_configuration["welding"]["speed"]) * float(self._technical_configuration["sensors"]["laser_offset"]) * 1.5))  # 1.5 safety factor
 
         self.init_pos_buffer = []
         self.positionFlag = 0
@@ -99,14 +99,14 @@ class PositionTracker:
             self.position_status = 0      
 
     def weldhead_movement_detection(self, meanToothrack, threshold_trend=0.5):
-        if len(meanToothrack) >= 5:         
-            last_5_means = np.array(meanToothrack[-5:])    
-            slopes = np.abs(np.diff(last_5_means))        
-            mean_slope = np.mean(slopes)           
+        if len(meanToothrack) >= 5:
+            last_5_means = np.array(meanToothrack[-5:])
+            slopes = np.abs(np.diff(last_5_means))
+            mean_slope = np.mean(slopes)
             if mean_slope > threshold_trend:
                 self.movement_status.append(1)
             else:
-                self.movement_status.append(0)   
+                self.movement_status.append(0)
             #print(self.chunks_processed_loc, self.movement_status[-1], self.velocity_list[-1], self.Loc[-1])
 
 

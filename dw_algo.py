@@ -156,7 +156,7 @@ class DW_Algorithm:
         
         self.position_tracker.position(toothrack_data, self.condition_dict)
         self.position_tracker.local_velocity(self.chunks_processed_loc)
-        self.position_tracker.weldhead_movement_detection(self.meanToothrack, threshold_trend=0.5)
+        self.position_tracker.weldhead_movement_detection(self.meanToothrack, threshold_trend=self.technical_configuration['welding']['movement_threshold'])
         #self.position_tracker.process_z_axis_data(self.z_axis_buffer, self.voltage_buffer[-1000:], self.condition_dict)
         self.position_tracker.process_z_axis_data(self.z_axis_buffer, self.ground_buffer, self.voltage_buffer[-1000:], self.condition_dict)
 
