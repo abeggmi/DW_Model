@@ -11,9 +11,6 @@ class PositionTracker:
     def __init__(self, technical_configuration):
         self._technical_configuration = technical_configuration
         # Initialize variables
-        self.ground_b = []
-        self._ground_position_buffer = deque(maxlen=int(float(self._technical_configuration["welding"]["speed"]) * float(self._technical_configuration["sensors"]["laser_offset"]) * 1.5))  # 1.5 safety factor
-
         self.init_pos_buffer = []
         self.positionFlag = 0
         self.mean_dist_value = 0
@@ -42,6 +39,8 @@ class PositionTracker:
         self.Z_axis_b_values = np.array([])
         self.calibration_times = 0
         self.Z_axis_b = np.array([])
+        self.ground_b = []
+        self._ground_position_buffer = deque(maxlen=128)
         self.AVC_Touch = 0
 
     def position(self, toothrack_buffer, condition_dict):
@@ -222,17 +221,14 @@ class PositionTracker:
             # Insufficient data to process
             return
         
-        self._ground_position_buffer.append(np.mean(ground_level_buffer))
         z_data_chunk = np.array(z_axis_buffer)  
+        ground_chunk = np.array(ground_level_buffer)
+        self._ground_position_buffer.append(ground_chunk)
         
         if self.Z_axis_min is None: #self.Al_min is the constant b in the equation y=a*x+b. If we don't have that number, only y=a*x is saved
             self.Z_axis_calib = np.append(self.Z_axis_calib, 0)
         else:  # Running state after calibration
-            if self.Loc[-1] > sensor_distance:
-                index_offset = np.argmax(np.array(self.Loc) >= self.Loc[-1] - sensor_distance)  # first acquired position greater than the sensor offset
-                previous_index = -(len(self.Loc) - index_offset)
-                if len(self._ground_position_buffer) > abs(previous_index):
-                    self.Z_axis_calib = np.append(self.Z_axis_calib, (z_data_chunk - self.Z_axis_b[-1]) - (self._ground_position_buffer[previous_index] - self.ground_b[-1]))
+            self.Z_axis_calib = np.append(self.Z_axis_calib, (z_data_chunk - self.Z_axis_b[-1]) - np.mean((self._ground_position_buffer - self.ground_b[-1])))
                                 
         if self.Z_axis_State is None and condition_dict['ASA'] == 1 and condition_dict['ASM'] == 2: #add condition_dict['ASM'] == 2, so the arc lenght calibration only runs when a Touch arc start is established.
             self.Z_axis_State = "Listening"
@@ -244,7 +240,7 @@ class PositionTracker:
                 first_index_below_10 = below_10_indices[0]
                 z_axis_index = ((first_index_below_10 // 100))
                 self.Z_axis_b = np.append(self.Z_axis_b, z_axis_buffer[z_axis_index])
-                self.ground_b.append(ground_level_buffer[z_axis_index])
+                self.ground_b.append(np.mean(self._ground_position_buffer))
 
             if condition_dict['ASA'] == 1 and condition_dict['AON'] == 1:
                 self.calibration_times += 1
@@ -262,8 +258,6 @@ class PositionTracker:
 
     def reset(self):
         # Reset all variables to their initial state
-        self.ground_b = []
-        self._ground_position_buffer.clear()
         self.init_pos_buffer = []
         self.positionFlag = 0
         self.mean_dist_value = 0
@@ -290,4 +284,6 @@ class PositionTracker:
         self.Z_axis_b_values = np.array([])
         self.calibration_times = 0
         self.Z_axis_b = np.array([])
+        self.ground_b = []
+        self._ground_position_buffer.clear()
         self.AVC_Touch = 0
