@@ -59,7 +59,7 @@ class PositionTracker:
                 self.mean_dist_value = np.real(fft_test[0]) / len(init_pos_buffer)
 
                 mean_crossings = np.where(np.diff(np.signbit(self.init_pos_buffer - self.mean_dist_value)))
-                initial_distance = len(mean_crossings[0]) * 1.25  # 1.25 mm per crossing
+                initial_distance = len(mean_crossings[0]) * self._technical_configuration['welding']['toothrack_stepsize']
                 if len(self.Loc) > 0:
                     self.Loc.append(initial_distance + self.Loc[-1])
                 else:
@@ -77,7 +77,7 @@ class PositionTracker:
                     if len(self.Loc) >= minTresholdDistance and all(
                         value == self.Loc[-1] for value in self.Loc[-minTresholdDistance:]
                     ):
-                        new_distance = self.Loc[-1] + 1.25  # Valid crossing detected, add 1.25 to the last value
+                        new_distance = self.Loc[-1] + self._technical_configuration['welding']['toothrack_stepsize']  # Valid crossing detected, add 1.25 to the last value
                         self.Loc.append(new_distance)
                     else:
                         self.Loc.append(self.Loc[-1])  # No valid crossing detected, append the last value again
@@ -267,6 +267,7 @@ class PositionTracker:
         self.init_pos_buffer = []
         self.positionFlag = 0
         self.mean_dist_value = 0
+        self._tooth_steps = 0
         self.Loc = []
         self.period_time_detrended = 0
         self.positionFlagCollect = 0
