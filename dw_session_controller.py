@@ -6,7 +6,7 @@ from DW_Model.dw_algo_orb import DW_Algorithm_orb
 from DW_Model.dw_stats import DW_Stats
 
 
-class DWModel:
+class DWSessionController:
     
     def __init__(self, config, specification, technical_config):
         self.mode = 0        # 0: normal, 1: orbital
