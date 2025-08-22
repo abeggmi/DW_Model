@@ -2,7 +2,7 @@ import numpy as np
 import bisect
 
 def turbulence(self):             
-    if self.condition_dict['AON'] == 1 and self.meanVoltageAbs[-1] > 4 and self.meanCurrentAbs[-1] > 15 and self.condition_dict['IMO'] == 1 and self.condition_dict['PI1'] == 0 and self.condition_dict['ASA'] == 1: # and self.condition_dict['AUA'] == 0:
+    if self.condition_dict['AON'] == 1 and self.meanVoltageAbs[-1] > 4 and self.meanCurrentAbs[-1] > 15 and self.condition_dict['IMO'] == 1 and self.condition_dict['PI1'] == 0 and self.condition_dict['ASM'] == 1: # and self.condition_dict['AUA'] == 0:
         latest_mean = self.meanVoltage[-1]
         latest_range = np.max(self.VoltageDownsaple) - np.min(self.VoltageDownsaple)
 
