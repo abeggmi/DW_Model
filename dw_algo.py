@@ -33,7 +33,7 @@ class DW_Algorithm:
             'polarity': weld_stats.polarity,
             'pulsing': weld_stats.pulsing,
             'specification': weld_stats.in_specification,
-            'turbulencePulse': gas_coverage.turbulencePulse,
+            'turbulence': gas_coverage.turbulence,
             'gas_coverage': gas_coverage.gas_coverage,
             'gas_flow_rate': gas_coverage.gas_flow_rate, 
             'heat_input': thermal.heat_input
@@ -207,7 +207,7 @@ class DW_Algorithm:
             'polarity': {},
             'arc_start_quality': {'voltage_data': self.voltage_buffer[-1000:]},
             'arc_touch_start_quality': {'voltage_data': self.voltage_buffer[-1000:]},
-            'turbulencePulse': {},
+            'turbulence': {},
             'gas_coverage': {},
             'gas_flow_rate': {},
             'turbulence': {},
@@ -399,6 +399,14 @@ class DW_Algorithm:
         self.start_voltage = []
         self.candidate_indices = []
         
+        #Arc Quality
+        self.peak_detected = False
+        self.voltage_below_35_time = None
+        self.rate_of_change_calculated = False
+        self.voltage_data_accumulated = np.array([], dtype=float)
+        self.samples_needed_for_roc = 2000        
+        self.state = "listening_ignition"
+        self.ind_asq = 0
         
         self.ArcAttemptTrack = []
         self.VoltageStd = []
@@ -428,4 +436,4 @@ class DW_Algorithm:
         self.calibration_times = 0
         keys_to_reset = ['AON', 'ASM', 'ASA', 'ASL', 'ASF', 'AST', 'IMO', 'TUR', 'POL', 'AUA', 'GFR', 'GCI', 'ASQ', 'ASQT', 'PT1', 'PT2', 'PI1', 'PI2','PV1','PV2']
         for key in keys_to_reset:
-            self.condition_dict[key] = 0    
+            self.condition_dict[key] = 0       

@@ -11,9 +11,9 @@ def acdc(self, current_data):
         self.condition_dict['IMO'] = 1   #DC
 
 def polarity(self):   #NUR WENN DC, pos/neg relevant nach Arc On
-    if self.condition_dict['AON'] == 1 and self.meanVoltage[-1] > 0.1 and self.condition_dict['POL'] == 0:
+    if self.condition_dict['AON'] == 1 and self.meanVoltage[-1] > 0.1 and self.condition_dict['POL'] == 0 and self.condition_dict['IMO'] == 0:
         self.condition_dict['POL'] = 1            
-    elif self.condition_dict['AON'] == 1 and self.meanVoltage[-1] < 0.1 and self.condition_dict['POL'] == 0:
+    elif self.condition_dict['AON'] == 1 and self.meanVoltage[-1] < 0.1 and self.condition_dict['POL'] == 0 and self.condition_dict['IMO'] == 0:
         self.condition_dict['POL'] = 2    
 
 
@@ -113,6 +113,7 @@ def pulsing(self, voltage_data, current_data):
             PT2 = downsampling_factor*np.mean(low_durations_seconds) if len(low_durations_seconds) > 0 else 0
             #print(PT1,PT2)
             # Update condition_dict
+            print('Pulsing state: 2', float(round(PT1, 5)))
             self.condition_dict['PT1'] = float(round(PT1, 5))
             self.condition_dict['PT2'] = float(round(PT2, 5))
 
@@ -155,6 +156,7 @@ def pulsing(self, voltage_data, current_data):
                 PV2 = 0
 
             # Update condition_dict with the final values
+            print('Pulsing state: 3', float(round(PI1, 5)))
             self.condition_dict['PI1'] = float(round(PI1, 2))
             self.condition_dict['PI2'] = float(round(PI2, 2))
             self.condition_dict['PV1'] = float(round(PV1, 2))

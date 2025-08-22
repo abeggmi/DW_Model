@@ -10,9 +10,9 @@ def arc_stable(self):
 
 
 def arc_voltage(self):
-    if all(voltage < 3 for voltage in self.meanVoltage[-2:]) and self.meanCurrentAbs[-1] > 15 and self.condition_dict['AON'] == 1 and self.condition_dict['AUA'] == 0 and self.condition_dict['IMO'] == 1:
+    if all(voltage < 3 for voltage in self.meanVoltage[-2:]) and self.meanCurrentAbs[-1] > 15 and self.condition_dict['AON'] == 1 and self.condition_dict['AUA'] == 0 and self.condition_dict['IMO'] == 1 and self.condition_dict['PI1'] == 0 and self.condition_dict['ASA'] == 1:
         self.condition_dict['AUA'] = 1    #Arc Voltage to low
-    elif all(voltage > 15 for voltage in self.meanVoltage[-2:]) and self.meanCurrentAbs[-1] > 15 and self.condition_dict['AON'] == 1 and self.condition_dict['AUA'] == 0 and self.condition_dict['IMO'] == 1:
+    elif all(voltage > 15 for voltage in self.meanVoltage[-2:]) and self.meanCurrentAbs[-1] > 15 and self.condition_dict['AON'] == 1 and self.condition_dict['AUA'] == 0 and self.condition_dict['IMO'] == 1 and self.condition_dict['PI1'] == 0 and self.condition_dict['ASA'] == 1:
         self.condition_dict['AUA'] = 2    #Arc Voltage to high
     elif all(3 < voltage < 15 for voltage in self.meanVoltage[-20:]) and self.condition_dict['IMO'] == 1:   # Voltage has to be betweeo 3 and 15 for 0.5 s. 
         self.condition_dict['AUA'] = 0 
