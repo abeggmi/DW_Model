@@ -44,7 +44,7 @@ class PositionTracker:
         self.AVC_Touch = 0
 
     def position(self, toothrack_buffer, condition_dict):
-        if condition_dict['AON'] == 1:
+        if condition_dict['AON'] == 1 and condition_dict['ASA'] == 2:
             toothrack_buffer = np.array(toothrack_buffer)
             self.init_pos_buffer = np.append(self.init_pos_buffer, toothrack_buffer)  # Append new data to init_pos_buffer
 
