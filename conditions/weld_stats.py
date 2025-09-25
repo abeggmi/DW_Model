@@ -1,5 +1,8 @@
 import numpy as np
 import sys
+import scipy.signal as signal
+import math
+import matplotlib.pyplot as plt
 
 def acdc(self, current_data):   
     checkPos = np.any(current_data > 0.1)
@@ -14,11 +17,148 @@ def polarity(self):   #NUR WENN DC, pos/neg relevant nach Arc On
     if self.condition_dict['AON'] == 1 and self.meanVoltage[-1] > 0.1 and self.condition_dict['POL'] == 0:
         self.condition_dict['POL'] = 1            
     elif self.condition_dict['AON'] == 1 and self.meanVoltage[-1] < 0.1 and self.condition_dict['POL'] == 0:
-        self.condition_dict['POL'] = 2    
+        self.condition_dict['POL'] = 2
 
+def _remove_dc(signal, checked_size_limit=-1):
+    # remove dc from the given array, optionally limited in size
+    assert checked_size_limit <= len(signal), "weld_stats._remove_dc requires checked_size_limit <= array length"
+    if checked_size_limit > 0:
+        signal = signal[-checked_size_limit:]
+    dc_value = np.mean(signal)
+    signal = signal - dc_value
 
+    return signal, dc_value
+
+def goertzel(signal: list[float], N: int, fs: float, f: float, f_step: float):
+    zoomRange = fs / N
+    f_start = f - zoomRange
+    f_end = f + zoomRange
+    nrOfTargetFreqs = int((f_end - f_start) / f_step)
+    targetFreqs = np.linspace(f_start, f_end, num=nrOfTargetFreqs, endpoint=True)
+    powers = np.zeros(nrOfTargetFreqs)
+    
+    for k, f_temp in enumerate(targetFreqs):
+        omega = 2.0 * math.pi * f_temp / fs
+        coeff = 2 * math.cos(omega)
+        s_prev= 0.0
+        s_prev2 = 0.0
+
+        for n in range(N):
+            s = signal[n] + coeff * s_prev - s_prev2
+            s_prev2 = s_prev
+            s_prev = s
+
+        real_part = s_prev * math.cos(omega) - s_prev2
+        imag_part = s_prev * math.sin(omega)
+
+        powers[k] = real_part**2 + imag_part**2
+
+    max_index = np.argmax(powers)
+    
+    maxPower = powers[max_index]
+    f_max = targetFreqs[max_index]
+
+    return f_max
 
 def pulsing(self, voltage_data, current_data):
+    """
+    Algorithm to obtain parameters of pulsed TIG welding
+    """
+    chunk_size = 1000
+    f_samples = 40e3
+    min_size_required = 320000  # 40000Hz * 8s (= sample rate * (max time for one signal period))
+    downsample_factor = 10
+    fft_size = 2048
+
+    if self.condition_dict['AON'] == 1 and (self.chunks_processed - self.ASATime) > 300:
+        self.PulsCurrentBuffer.extend(current_data[-chunk_size:])
+        self.PulsVoltageBuffer.extend(voltage_data[-chunk_size:])
+
+        if len(self.PulsCurrentBuffer) >= min_size_required and (self.condition_dict['PFR'] == 0.0 or chunk_size * (self.chunks_processed - self.ASATime - 300) - self._pulse_calc_index >= f_samples / self.condition_dict['PFR']):  # update first time or once per pulse
+
+            voltage_dec = signal.decimate(self.PulsVoltageBuffer[-downsample_factor * downsample_factor * fft_size:], downsample_factor, 1, ftype='fir')
+            current_dec = signal.decimate(self.PulsCurrentBuffer[-downsample_factor * downsample_factor * fft_size:], downsample_factor, 1, ftype='fir')
+
+            voltage_low_res = signal.decimate(voltage_dec, downsample_factor, 1, ftype='fir')
+            current_low_res = signal.decimate(current_dec, downsample_factor, 1, ftype='fir')
+
+            current_low_res, _ = _remove_dc(current_low_res)  # reduce array by its average
+
+            current_low_res = current_low_res * signal.windows.blackman(fft_size)  # prepare current data for fft analysis
+
+            fft_output = np.fft.fft(current_low_res)
+            fft_freq = np.fft.fftfreq(fft_size, 1/400.)
+            max_index = np.argmax(np.abs(fft_output[:fft_size//2]))
+            max_freq = fft_freq[max_index]
+
+            if max_freq < 10.0:
+                data_array = current_low_res
+                refinement_frequency = 400.0
+            else:
+                data_array, _ = _remove_dc(current_dec)
+                refinement_frequency = 4000.0
+
+            data_array = current_low_res
+            refinement_frequency = 400.0
+
+            f_max = goertzel(data_array, fft_size, refinement_frequency, max_freq, 0.01)
+
+            if f_max >= 0.5:
+
+                # cut out one period of the signal
+                T = 1.0 / f_max
+                N = int(f_samples / downsample_factor * T)
+
+                voltage_pulse, voltage_dc = _remove_dc(voltage_dec, N)
+                current_pulse, current_dc = _remove_dc(current_dec, N)
+
+                PT1 = len(current_pulse[current_pulse>0]) / (f_samples / downsample_factor)
+                PT2 = len(current_pulse[current_pulse<0]) / (f_samples / downsample_factor)
+                PI1 = round(np.average(current_pulse[current_pulse>0]) + current_dc, 2)
+                PI2 = round(np.average(current_pulse[current_pulse<0]) + current_dc, 2)
+                PV1 = round(np.average(voltage_pulse[voltage_pulse>0]) + voltage_dc, 2)
+                PV2 = round(np.average(voltage_pulse[voltage_pulse<0]) + voltage_dc, 2)
+
+                frequency_changed = False
+                frequency = round(f_max, 1)
+                if frequency != self.condition_dict['PFR']:
+                    frequency_changed = True  # first calculation or frequency changed
+
+                self.condition_dict['PFR'] = frequency
+                self.condition_dict['PT1'] = PT1
+                self.condition_dict['PT2'] = PT2
+                self.condition_dict['PI1'] = PI1
+                self.condition_dict['PI2'] = PI2
+                self.condition_dict['PV1'] = PV1
+                self.condition_dict['PV2'] = PV2
+
+                low_pulse_mask = current_pulse < 0
+                low_pulse_regions = separate_regions(current_pulse, low_pulse_mask)
+                high_pulse_regions = separate_regions(current_pulse, ~low_pulse_mask)
+                index_reduction = 0
+                offset = None
+
+                if not low_pulse_mask[-1]:  # pulse form: --___--
+                    offset = sum(map(len, high_pulse_regions[1:]))
+
+                elif frequency_changed:  # pulse form: __----__, only processed in first interaction of that frequency
+                    offset = N - len(low_pulse_regions[0])
+
+                if offset is not None:
+
+                    index_reduction = offset * downsample_factor  # target pulse form: ----____
+
+                    self._pulse_calc_index = chunk_size * (self.chunks_processed - self.ASATime - 300) - index_reduction
+                    self._pulse_center_flank_index = len(current_pulse[current_pulse>0]) * downsample_factor
+                    if frequency_changed:
+                        self._expected_pulse_form = np.array(self.PulsVoltageBuffer[self._pulse_calc_index - N * downsample_factor : self._pulse_calc_index])
+                    elif self.condition_dict['TUR'] == 0:
+                        self._expected_pulse_form = 0.9 * self._expected_pulse_form + 0.1 * np.array(self.PulsVoltageBuffer[self._pulse_calc_index - len(self._expected_pulse_form) : self._pulse_calc_index])
+
+                    self.kmeansFlag = 1
+
+
+def pulsing_old(self, voltage_data, current_data):
     # Parameters
     eps_current = 0.025  # Threshold for detecting flat regions in current
     eps_voltage = 0.05  # Threshold for detecting flat regions in voltage
