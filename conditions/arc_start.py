@@ -44,10 +44,10 @@ def arc_start_attempt(self, voltage_buffer, chunks_processed):
         else:
             self.ASA_Criteria.append(0)
         #Check last 3 values in the self.ASA_Criteria list to determine, which conditions are met, and finally set the flags (HF or Touch)
-        if 2 in self.ASA_Criteria[-3:] and self.condition_dict['AON'] == 0 and self.condition_dict['ASA'] == 0:
+        if 2 in self.ASA_Criteria and self.condition_dict['AON'] == 0 and self.condition_dict['ASA'] == 0:
             self.condition_dict['ASA'] = 1
             self.condition_dict['ASM'] = 1
-        elif 1 in self.ASA_Criteria[-3:] and (chunks_processed - self.ASATime >= 2) and self.condition_dict['AON'] == 0 and self.condition_dict['ASA'] == 0:
+        elif 1 in self.ASA_Criteria and (chunks_processed - self.ASATime >= 2) and self.condition_dict['AON'] == 0 and self.condition_dict['ASA'] == 0:
             self.condition_dict['ASA'] = 1
             self.condition_dict['ASM'] = 2
 
@@ -64,16 +64,16 @@ def arc_on(self):
         - `self.condition_dict['ASF']`: Set to 0 when the arc is established, indicating the end of the startup phase.
 
     Updates:
-        - `self.ArcOnCriteria`: Appends a boolean value indicating whether the current mean absolute voltage falls within the stable arc range (3V < voltage < 35V).
+        - `self._arc_on_criteria`: Appends a boolean value indicating whether the current mean absolute voltage falls within the stable arc range (3V < voltage < 35V).
 
     Comments:
-        - The arc is established when the most recent 10 entries in `self.ArcOnCriteria` are all `True`.
-        - To perform the Arc On algorithm, we use a delay of 10 chunks after Arc Start Attempt. (`sum(self.ArcAttemptTrack) >= 10`). (This is used as a delay of 0.25 seconds after ASA)
+        - The arc is established when the most recent 10 entries in `self._arc_on_criteria` are all `True`.
+        - To perform the Arc On algorithm, we use a delay of 10 chunks after Arc Start Attempt. (`self._arc_attempt_track >= 10`). (This is used as a delay of 0.25 seconds after ASA)
     """
-    #Append a boolean to the self.ArcOnCriteria list indicating whether the latest mean absolute voltage is in the desired voltage range    
-    self.ArcOnCriteria.append(3 < self.meanVoltageAbs[-1] < 35)   
+    #Append a boolean to the self._arc_on_criteria list indicating whether the latest mean absolute voltage is in the desired voltage range    
+    self._arc_on_criteria.append(3 < self._mean_voltage_abs[-1] < 35)   
     #Check if the Arc On condition are met:
-    if np.all(self.ArcOnCriteria[-10:]) and self.condition_dict['ASA'] == 1 and self.condition_dict['AON'] == 0 and sum(self.ArcAttemptTrack) >= 10:
+    if np.all(self._arc_on_criteria) and self.condition_dict['ASA'] == 1 and self.condition_dict['AON'] == 0 and self._arc_attempt_track >= 10:
         self.condition_dict['AON'] = 1
         self.condition_dict['ASF'] = 0 #Indicates the end of the startup phase
 
@@ -190,7 +190,7 @@ def arc_touch_start_quality(self, voltage_data):
 
 def arc_start_failure(self):
     if self.condition_dict['ASM'] == 1:
-        if sum(self.ArcAttemptTrack) == 120 and not self.condition_dict['AON']:    # HF (120 = 3 seconds)
+        if self._arc_attempt_track == 120 and not self.condition_dict['AON']:    # HF (120 = 3 seconds)
             self.condition_dict['ASF'] = 1
             self.condition_dict['ASA'] = 0
             self.condition_dict['ASM'] = 0
@@ -199,7 +199,7 @@ def arc_start_failure(self):
             self.condition_dict['ASQT'] = 0
             return True  
     elif self.condition_dict['ASM'] == 2:
-        if sum(self.ArcAttemptTrack) == 400 and not self.condition_dict['AON']:
+        if self._arc_attempt_track == 400 and not self.condition_dict['AON']:
             self.condition_dict['ASF'] = 1
             self.condition_dict['ASA'] = 0
             self.condition_dict['ASM'] = 0

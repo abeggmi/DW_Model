@@ -4,16 +4,16 @@ import sys
 def acdc(self, current_data):   
     checkPos = np.any(current_data > 0.1)
     checkNeg = np.any(current_data < -0.1)
-    self.CurrentSign.append(int(checkPos and checkNeg))
-    if self.condition_dict['AON'] == 1 and len(self.CurrentSign) > 5 and sum(self.CurrentSign[-5:]) >= 1 and self.condition_dict['IMO'] == 0:
+    self._current_sign.append(int(checkPos and checkNeg))
+    if self.condition_dict['AON'] == 1 and sum(self._current_sign) >= 1 and self.condition_dict['IMO'] == 0:
         self.condition_dict['IMO'] = 2   #AC
-    elif self.condition_dict['AON'] == 1 and len(self.CurrentSign) > 5 and sum(self.CurrentSign[-5:]) < 1 and self.condition_dict['IMO'] == 0:
+    elif self.condition_dict['AON'] == 1 and sum(self._current_sign) < 1 and self.condition_dict['IMO'] == 0:
         self.condition_dict['IMO'] = 1   #DC
 
 def polarity(self):   #NUR WENN DC, pos/neg relevant nach Arc On
-    if self.condition_dict['AON'] == 1 and self.meanVoltage[-1] > 0.1 and self.condition_dict['POL'] == 0 and self.condition_dict['IMO'] == 0:
+    if self.condition_dict['AON'] == 1 and self._mean_voltage[-1] > 0.1 and self.condition_dict['POL'] == 0 and self.condition_dict['IMO'] == 0:
         self.condition_dict['POL'] = 1            
-    elif self.condition_dict['AON'] == 1 and self.meanVoltage[-1] < 0.1 and self.condition_dict['POL'] == 0 and self.condition_dict['IMO'] == 0:
+    elif self.condition_dict['AON'] == 1 and self._mean_voltage[-1] < 0.1 and self.condition_dict['POL'] == 0 and self.condition_dict['IMO'] == 0:
         self.condition_dict['POL'] = 2    
 
 
@@ -30,30 +30,30 @@ def pulsing(self, voltage_data, current_data):
     blur_filter = np.ones(denoise_length) / denoise_length
 
     # State 1: Listening (Buffering)
-    #pulsing = 1 if np.max(self.meanCurrentAbs[-10:]) - np.min(self.meanCurrentAbs[-10:]) > 5 and self.condition_dict['IMO'] == 1 else 0
+    #pulsing = 1 if np.max(self._mean_current_abs[-10:]) - np.min(self._mean_current_abs[-10:]) > 5 and self.condition_dict['IMO'] == 1 else 0
 
     if self.condition_dict['AON'] == 1 and (self.chunks_processed - self.ASATime) > 300 and self.kmeansFlag == 0 and (self.pulsing == 1 or self.pulsing == 0):
 
         # Append current_data and voltage_data to buffers
-        self.PulsCurrentBuffer.extend(current_data[-1000:])
-        self.PulsVoltageBuffer.extend(voltage_data[-1000:])
-        if len(self.PulsCurrentBuffer) >= 10000 and self.kmeansFlag == 0:
-            self.pulsing = 1 if np.max(self.PulsCurrentBuffer) - np.min(self.PulsCurrentBuffer) > 20 else 2
+        self._puls_current_buffer.extend(current_data[-1000:])
+        self._puls_voltage_buffer.extend(voltage_data[-1000:])
+        if len(self._puls_current_buffer) >= 10000 and self.kmeansFlag == 0:
+            self.pulsing = 1 if np.max(self._puls_current_buffer) - np.min(self._puls_current_buffer) > 20 else 2
             print('Pulsing state:', self.pulsing)
         
         # Check if buffer has enough data
-        if len(self.PulsCurrentBuffer) >= 50000 and self.kmeansFlag == 0 and self.pulsing == 1:
+        if len(self._puls_current_buffer) >= 50000 and self.kmeansFlag == 0 and self.pulsing == 1:
             
-            std_current = np.std(self.PulsCurrentBuffer)
+            std_current = np.std(self._puls_current_buffer)
             self.pulsing = 1 if std_current > 2.0 else 0
 
-            #pulsing = 1 if np.max(self.PulsCurrentBuffer) - np.min(self.PulsCurrentBuffer) > 20 else 0
+            #pulsing = 1 if np.max(self._puls_current_buffer) - np.min(self._puls_current_buffer) > 20 else 0
             #if self.pulsing == 0:
             #    return
-            # Extract the last 100000 data points
+            # Extract the last 50000 data points
             np.set_printoptions(threshold=sys.maxsize)
-            current_buffer = np.array(self.PulsCurrentBuffer[-50000:][::downsampling_factor])
-            voltage_buffer = np.array(self.PulsVoltageBuffer[-50000:][::downsampling_factor])
+            current_buffer = np.array(self._puls_current_buffer[::downsampling_factor])
+            voltage_buffer = np.array(self._puls_voltage_buffer[::downsampling_factor])
             # Compute threshold for current
             thresh = np.mean(current_buffer)
             self.thresh = thresh  # Store thresh for running mode
@@ -195,10 +195,6 @@ def pulsing(self, voltage_data, current_data):
 
                 if crossing_type == 'falling' and self.last_pulse_type == 'rising':
                     # High pulse detected
-                    self.high_durations.append(duration_seconds)
-                    # Limit the list to recent 1000 durations
-                    if len(self.high_durations) > 1000:
-                        self.high_durations.pop(0)
 
                     # Update PT1 based on the new high duration
                     PT1 = duration_seconds  # You can refine this calculation as needed
@@ -206,10 +202,6 @@ def pulsing(self, voltage_data, current_data):
 
                 elif crossing_type == 'rising' and self.last_pulse_type == 'falling':
                     # Low pulse detected
-                    self.low_durations.append(duration_seconds)
-                    # Limit the list to recent 1000 durations
-                    if len(self.low_durations) > 1000:
-                        self.low_durations.pop(0)
 
                     # Update PT2 based on the new low duration
                     PT2 = duration_seconds  # You can refine this calculation as needed
@@ -337,11 +329,11 @@ def in_specification(self):
                             in_spec_state = 0
 
                     case 'Voltage':
-                        if params['enabled'] and (any(abs(voltage - params['value']) > params['precision'] for voltage in self.meanVoltage[-2:])):
+                        if params['enabled'] and (any(abs(voltage - params['value']) > params['precision'] for voltage in self._mean_voltage[-2:])):
                             in_spec_state = in_spec_state | 2**7 
 
                     case 'Current':
-                        if params['enabled'] and (any(abs(current - params['value']) > params['precision'] for current in self.meanCurrent[-2:])):
+                        if params['enabled'] and (any(abs(current - params['value']) > params['precision'] for current in self._mean_current[-2:])):
                             in_spec_state = in_spec_state | 2**8
 
                     case 'velocity':

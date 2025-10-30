@@ -54,6 +54,8 @@ class DW_Algorithm:
         self.specification = {}
 
         self.reset()
+        self._debug_initializer = 2
+        self._debug_values = {}
 
     # Manual Properties
     @property
@@ -87,14 +89,14 @@ class DW_Algorithm:
         self.position_tracker.AVC_Touch = value
 
     @property
-    def Z_axis_calib(self):
-        """Get the current Z_axis_calib from PositionTracker."""
-        return self.position_tracker.Z_axis_calib
+    def z_axis_calib(self):
+        """Get the current z_axis_calib from PositionTracker."""
+        return self.position_tracker.z_axis_calib
 
-    @Z_axis_calib.setter
-    def Z_axis_calib(self, value):
-        """Set the current Z_axis_calib in PositionTracker."""
-        self.position_tracker.Z_axis_calib = value
+    @z_axis_calib.setter
+    def z_axis_calib(self, value):
+        """Set the current z_axis_calib in PositionTracker."""
+        self.position_tracker.z_axis_calib = value
 
     @property
     def movement_status(self):
@@ -117,14 +119,14 @@ class DW_Algorithm:
         self.position_tracker.velocity_list = value
 
     @property
-    def Loc(self):
-        """Get the current velocity_list from PositionTracker."""
-        return self.position_tracker.Loc
+    def loc(self):
+        """Get the current location from PositionTracker."""
+        return self.position_tracker.loc
 
-    @Loc.setter
-    def Loc(self, value):
-        """Set the current velocity_list in PositionTracker."""
-        self.position_tracker.Loc = value
+    @loc.setter
+    def loc(self, value):
+        """Set the current location in PositionTracker."""
+        self.position_tracker.loc = value
 
 
     def run(self, voltage_data=None, current_data=None, toothrack_data=None, z_axis_data=None, ground_data=None,
@@ -143,7 +145,8 @@ class DW_Algorithm:
         )
         
         self.time_ticker()
-        self.update_metrics()  
+        self.update_metrics()
+        self._check_buffers()
 
         self.voltage_buffer = np.array(self.data_handler.voltage_buffer)
         self.current_buffer = np.array(self.data_handler.current_buffer)
@@ -156,7 +159,7 @@ class DW_Algorithm:
         
         self.position_tracker.position(toothrack_data, self.condition_dict)
         self.position_tracker.local_velocity(self.chunks_processed_loc)
-        self.position_tracker.weldhead_movement_detection(self.meanToothrack, threshold_trend=self.technical_configuration['welding']['movement_threshold'])
+        self.position_tracker.weldhead_movement_detection(self._mean_toothrack, threshold_trend=self.technical_configuration['welding']['movement_threshold'])
         #self.position_tracker.process_z_axis_data(self.z_axis_buffer, self.voltage_buffer[-1000:], self.condition_dict)
         self.position_tracker.process_z_axis_data(self.z_axis_buffer, self.ground_buffer, self.voltage_buffer[-1000:], self.condition_dict)
 
@@ -186,8 +189,19 @@ class DW_Algorithm:
         #self.check_conditions()
         return self.condition_dict
     
+    def _check_buffers(self):
+        relevant_buffers = {}
+        buffers_grown = False
+        for key, value in self._debug_values.items():
+            if value is not None:
+                self._debug_lengths[key].append(len(value))
 
-    
+            if len(self._debug_lengths[key]) > self._debug_initializer and self._debug_lengths[key][-1] > self._debug_lengths[key][-2]:
+                relevant_buffers[key] = self._debug_lengths[key][-1]
+                buffers_grown = True
+
+        if buffers_grown:
+            print(relevant_buffers)
 
     def get_condition_function(self, condition_name):
         return self.condition_functions.get(condition_name, None)
@@ -271,44 +285,37 @@ class DW_Algorithm:
 
         # Calculate metrics for voltage
         if voltage_chunk.size > 0:
-            self.meanVoltage.append(np.mean(voltage_chunk))
-            self.meanVoltageAbs.append(np.mean(np.abs(voltage_chunk)))
-            self.VoltageDownsaple = voltage_chunk[::10]
-            self.VoltageStd.append(np.std(voltage_chunk[::10]))
-            self.maxVoltageValue.append(np.max(voltage_chunk))
-            self.minVoltageValue.append(np.min(voltage_chunk))
+            self._mean_voltage.append(np.mean(voltage_chunk))
+            self._mean_voltage_abs.append(np.mean(np.abs(voltage_chunk)))
+            self._voltage_downsample = voltage_chunk[::10]
+            self._voltage_std.append(np.std(voltage_chunk[::10]))
         else:
             # Handle case when no data is available
-            self.meanVoltage.append(0)
-            self.meanVoltageAbs.append(0)
-            self.VoltageDownsaple = np.array([])
-            self.VoltageStd.append(0)
-            self.maxVoltageValue.append(0)
-            self.minVoltageValue.append(0)
+            self._mean_voltage.append(0)
+            self._mean_voltage_abs.append(0)
+            self._voltage_downsample = np.array([])
+            self._voltage_std.append(0)
 
         # Calculate metrics for current
         if current_chunk.size > 0:
-            self.meanCurrent.append(np.mean(current_chunk))
-            self.meanCurrentAbs.append(np.mean(np.abs(current_chunk)))
-            self.CurrentDownsaple = current_chunk[::10]
+            self._mean_current.append(np.mean(current_chunk))
+            self._mean_current_abs.append(np.mean(np.abs(current_chunk)))
+            self._current_downsample = current_chunk[::10]
         else:
             # Handle case when no data is available
-            self.meanCurrent.append(0)
-            self.meanCurrentAbs.append(0)
-            self.CurrentDownsaple = np.array([])
+            self._mean_current.append(0)
+            self._mean_current_abs.append(0)
+            self._current_downsample = np.array([])
 
         # Calculate metrics for toothrack
         if toothrack_buffer.size > 0:
-            self.meanToothrack.append(np.mean(toothrack_buffer))
+            self._mean_toothrack.append(np.mean(toothrack_buffer))
         else:
-            self.meanToothrack.append(0)
+            self._mean_toothrack.append(0)
 
-        # Update ArcAttemptTrack based on ASA condition
+        # Update _arc_attempt_track based on ASA condition
         if self.condition_dict.get('ASA', 0) == 1:
-            self.ArcAttemptTrack.append(1)
-
-    def get_rolling_mean(self):
-        return self.all_rolling_means    
+            self._arc_attempt_track += 1
             
     def reset(self):
         # Reset data buffers
@@ -317,21 +324,20 @@ class DW_Algorithm:
         self.state_machine.reset()
 
         #Global Metrics
-        self.meanVoltage = []
-        self.meanVoltageAbs = []
-        self.meanCurrent = []
-        self.meanCurrentAbs = []
-        self.VoltageDownsaple = None
-        self.CurrentDownsaple = None
+        self._mean_voltage = deque(maxlen=20)
+        self._mean_voltage_abs = deque(maxlen=10)
+        self._mean_current = deque(maxlen=50)
+        self._mean_current_abs = deque(maxlen=10)
+        self._voltage_downsample = None
+        self._current_downsample = None
 
         #Arc Start Time 
         self.HFStartDetect = 0 
 
         #Turbulence
-        self.MeanArray = []
-        self.RangeArray = []
-        self.all_rolling_means = []
-        self.turbulence_times = []
+        self._mean_array = deque(maxlen=100)
+        self._range_array = deque(maxlen=100)
+        self._turbulence_times = deque(maxlen=5)
         
         #Arc Quality
         self.samples_needed_for_roc = 2000        
@@ -349,12 +355,9 @@ class DW_Algorithm:
         #Z-axis calculation
         self.sensor_slope = 10.4  # Calibration slope
         self.Z_axis_min = None
-        self.Z_axis_b_values = np.array([])
         self.calibration_times = 0
-        self.Z_axis_b = np.array([])
 
         # Initialize variables
-        self.Loc = []
         self.num_samples = None
         self.position_status = 0
         self.velocity_status = 0
@@ -369,6 +372,35 @@ class DW_Algorithm:
 
         self.on_weld_finished()
 
+        self._debug_values = {
+            "self._mean_voltage": self._mean_voltage,
+            "self._mean_voltage_abs": self._mean_voltage_abs,
+            "self._mean_current": self._mean_current,
+            "self._mean_current_abs": self._mean_current_abs,
+            "self._voltage_downsample": self._voltage_downsample,
+            "self._current_downsample": self._current_downsample,
+            "self._mean_array": self._mean_array,
+            "self._range_array": self._range_array,
+            "self._turbulence_times": self._turbulence_times,
+            "self.ASA_Criteria": self.ASA_Criteria,
+            "self.PulsingZeroCrossing": self.PulsingZeroCrossing,
+            "self.CurrentMeanArray": self.CurrentMeanArray,
+            "self._puls_voltage_buffer": self._puls_voltage_buffer,
+            "self._puls_current_buffer": self._puls_current_buffer,
+            "self.diff_voltage": self.diff_voltage,
+            "self.start_voltage": self.start_voltage,
+            "self._voltage_std": self._voltage_std,
+            "self._mean_toothrack": self._mean_toothrack,
+            "self._arc_on_criteria": self._arc_on_criteria,
+            "self._slope_criteria": self._slope_criteria,
+            "self._current_sign": self._current_sign,
+            "self._gas_flow_criteria": self._gas_flow_criteria,
+            "self.heat_input_list": self.heat_input_list
+        }
+        self._debug_lengths = {}
+        for key in self._debug_values.keys():
+            self._debug_lengths[key] = []
+
 
     def on_weld_finished(self):
         self.StartTime = 0
@@ -377,18 +409,15 @@ class DW_Algorithm:
         self.voltage_below_35_time = None
         self.rate_of_change_calculated = False
         self.voltage_data_accumulated = np.array([], dtype=float)
-        self.ASA_Criteria = []
+        self.ASA_Criteria = deque(maxlen=3)
         self.chunks_processed = 0
-        self.mean_current = None
         self.PulsingZeroCrossing = []
         self.CurrentMeanArray = []
         self.mean_dist_value = 0
-        self.PulsVoltageBuffer = []
-        self.PulsCurrentBuffer = []
+        self._puls_voltage_buffer = deque(maxlen=50000)
+        self._puls_current_buffer = deque(maxlen=50000)
         self.Z_axis_State = None
         self.Z_axis_min = None
-        self.Z_axis_calib = np.array([]) 
-        self.init_pos_buffer = []
         self.positionFlag = 0
         self.period_time_detrended = 0
         self.positionFlagCollect = 0
@@ -397,7 +426,6 @@ class DW_Algorithm:
         self.analyse_counter = 0
         self.diff_voltage = []
         self.start_voltage = []
-        self.candidate_indices = []
         
         #Arc Quality
         self.peak_detected = False
@@ -408,30 +436,15 @@ class DW_Algorithm:
         self.state = "listening_ignition"
         self.ind_asq = 0
         
-        self.ArcAttemptTrack = []
-        self.VoltageStd = []
-        self.maxVoltageValue = []
-        self.minVoltageValue = []
-        self.meanToothrack = []
-        self.ArcOnCriteria = []
-        self.Slope_Criteria = []
-        self.CurrentSign = []
-        self.GasFlowCriteria = []
-        self.PulsOvershootMax = []
-        self.PulsOvershootMin = []
-        self.PulsUndershootMax = []
-        self.PulsUndershootMin = []
-        self.PulsCrossingUpwards = []
-        self.PulsCrossingDownwards = []
-        self.PulsCrossingUpwardsVoltage = []
-        self.PulsCrossingDownwardsVoltage = []
-        self.high_durations = []
-        self.low_durations = []
-        self.heat_input_list = []
-        self.movement_status = []
-        self.velocity_list = []
-        
-        self.ZCalib = np.array([])
+        self._arc_attempt_track = 0
+        self._voltage_std = deque(maxlen=50)
+        self._mean_toothrack = deque(maxlen=5)
+        self._arc_on_criteria = deque(maxlen=10)
+        self._slope_criteria = deque(maxlen=30)
+        self._current_sign = deque(maxlen=5)
+        self._gas_flow_criteria = deque(maxlen=20)
+        self.heat_input_list = deque(maxlen=400)  # 10 s of heat data
+
         self.AVC_Touch = 0
         self.calibration_times = 0
         keys_to_reset = ['AON', 'ASM', 'ASA', 'ASL', 'ASF', 'AST', 'IMO', 'TUR', 'POL', 'AUA', 'GFR', 'GCI', 'ASQ', 'ASQT', 'PT1', 'PT2', 'PI1', 'PI2','PV1','PV2']

@@ -15,15 +15,14 @@ class DW_Algorithm_orb:
         self.current_stage = "Preflow"
 
         #Global Metrics
-        self.meanVoltage = []
-        self.meanVoltageAbs = []
-        self.meanCurrent = []
-        self.meanCurrentAbs = []
-        self.VoltageDownsaple = None
-        self.CurrentDownsaple = None
+        self._mean_voltage = []
+        self._mean_voltage_abs = []
+        self._mean_current = []
+        self._mean_current_abs = []
+        self._voltage_downsample = None
+        self._current_downsample = None
         self.chunks_processed = 0
-        self.ArcAttemptTrack = []
-        self.VoltageStd = []
+        self._voltage_std = deque(maxlen=50)
         self.maxVoltageValue = []
         self.minVoltageValue = []
         self.slopes = []
@@ -38,25 +37,19 @@ class DW_Algorithm_orb:
         self.DownslopeTime = 0
 
         #Arc On
-        self.ArcOnCriteria = []        
+        self._arc_on_criteria = deque(maxlen=10)
                 
         #Arc Start 
-        self.ASA_Criteria = []  
         self.ASATime = 0
         #Arc Start Time        
         self.StartTime = 0        
         self.HFStartDetect = 0        
         #Arc Stable      
-        self.Slope_Criteria = []
+        self._slope_criteria = deque(maxlen=30)
         #ACDC
-        self.CurrentSign = []           
-        #Turbulence
-        self.MeanArray = []
-        self.RangeArray = []
-        self.all_rolling_means = []
-        self.turbulence_times = []
+        self._current_sign = deque(maxlen=5)
         #Gas Flow Rate
-        self.GasFlowCriteria = []
+        self._gas_flow_criteria = deque(maxlen=20)
         
         #Arc Quality
         self.peak_detected = False
@@ -80,8 +73,6 @@ class DW_Algorithm_orb:
         self.PulsCrossingUpwards = []
         self.PulsCrossingDownwards = []
         self.hasProcessedVoltages = False
-        self.PulsCrossingUpwardsVoltage = []
-        self.PulsCrossingDownwardsVoltage = []
         
         
         # Orbital Autocalibration
@@ -258,7 +249,7 @@ class DW_Algorithm_orb:
 
 
         # Downslope / Post Flow
-        elif self.current_stage == "Downslope" and self.meanCurrentAbs[-1] < 0.1:
+        elif self.current_stage == "Downslope" and self._mean_current_abs[-1] < 0.1:
             self.DownslopeTime = (self.chunks_processed - self.StartDownslope)*0.025
             print('Downslope Time: ', self.DownslopeTime) 
             self.current_stage = "Post Flow"
@@ -277,39 +268,39 @@ class DW_Algorithm_orb:
         voltage_chunk = voltage_data[-1000:]#[::10]
         current_chunk = current_data[-1000:]#[::10]
         # Calculate metrics for voltage
-        self.meanVoltage.append(np.mean(voltage_chunk))
-        self.meanVoltageAbs.append(np.mean(np.abs(voltage_chunk)))
+        self._mean_voltage.append(np.mean(voltage_chunk))
+        self._mean_voltage_abs.append(np.mean(np.abs(voltage_chunk)))
         
         # Calculate metrics for current
-        self.meanCurrent.append(np.mean(current_chunk))
-        self.meanCurrentAbs.append(np.mean(np.abs(current_chunk)))
+        self._mean_current.append(np.mean(current_chunk))
+        self._mean_current_abs.append(np.mean(np.abs(current_chunk)))
         
         # Calculate metrics for tacho
         self.meanTachoAbs.append(np.mean(np.abs(orb_tacho_data)))
 
-        self.VoltageDownsaple = voltage_data[-1000:][::10]
-        self.CurrentDownsaple = current_data[-1000:][::10]
+        self._voltage_downsample = voltage_data[-1000:][::10]
+        self._current_downsample = current_data[-1000:][::10]
         
-        self.VoltageStd.append(np.std(voltage_data[-1000:][::10]))
+        self._voltage_std.append(np.std(voltage_data[-1000:][::10]))
         
         self.maxVoltageValue.append(np.max(voltage_chunk))
         self.minVoltageValue.append(np.min(voltage_chunk))
         
-        if self.condition_dict['ASA'] == 1:              # Append the current index to ArcAttemptTrack when ASA is set to 1
-            self.ArcAttemptTrack.append(1)  
+        if self.condition_dict['ASA'] == 1:              # Append the current index to _arc_attempt_track when ASA is set to 1
+            self._arc_attempt_track += 1
             
         integral = np.trapz(orb_tacho_data[np.abs(orb_tacho_data) > 0.1])
         self.tacho_integral.append(integral)
         
         if self.voltage_below_35_time is not None and (self.chunks_processed-(self.voltage_below_35_time//1000))>150:        
             #If ignition was detected and we are 150 chunks away from it, start calculating the slope
-            self.calculate_slope(self.meanCurrent)   
+            self.calculate_slope(self._mean_current)   
                  
     
     def calculate_slope(self, valid_current):
         # Use the most recent values for linear regression
-        y = np.array(self.meanCurrent[-self.regression_window:])
-        x = np.arange(len(self.meanCurrent) - self.regression_window, len(self.meanCurrent))
+        y = np.array(self._mean_current[-self.regression_window:])
+        x = np.arange(len(self._mean_current) - self.regression_window, len(self._mean_current))
         
         # Normalize x to prevent overflow
         x = x - np.mean(x)
@@ -346,32 +337,32 @@ class DW_Algorithm_orb:
             else:
                 self.ASA_Criteria.append(0)
             # Set flags for condition_dict 
-            if 2 in self.ASA_Criteria[-3:] and condition_dict['AON'] == 0 and condition_dict['ASA'] == 0:
+            if 2 in self.ASA_Criteria and condition_dict['AON'] == 0 and condition_dict['ASA'] == 0:
                 condition_dict['ASA'] = 1
                 condition_dict['ASM'] = 1
-            elif 1 in self.ASA_Criteria[-3:] and (self.chunks_processed - self.ASATime >= 2) and condition_dict['AON'] == 0 and condition_dict['ASA'] == 0:
+            elif 1 in self.ASA_Criteria and (self.chunks_processed - self.ASATime >= 2) and condition_dict['AON'] == 0 and condition_dict['ASA'] == 0:
                 condition_dict['ASA'] = 1
                 condition_dict['ASM'] = 2                
     
 
     def arc_on(self, voltage_data, condition_dict):
-        self.ArcOnCriteria.append(3 < self.meanVoltageAbs[-1] < self.threshold['TSUH'])   
-        # print(np.all(self.ArcOnCriteria[-20:]))
-        if np.all(self.ArcOnCriteria[-10:]) and self.condition_dict['ASA'] == 1 and self.condition_dict['AON'] == 0 and sum(self.ArcAttemptTrack) >= 10:
+        self._arc_on_criteria.append(3 < self._mean_voltage_abs[-1] < self.threshold['TSUH'])   
+        # print(np.all(self._arc_on_criteria[-20:]))
+        if np.all(self._arc_on_criteria) and self.condition_dict['ASA'] == 1 and self.condition_dict['AON'] == 0 and self._arc_attempt_track >= 10:
             self.condition_dict['AON'] = 1
             self.condition_dict['ASF'] = 0
 
 
     def arc_off(self, voltage_data, condition_dict):
         """Arc Off"""
-        if np.mean(self.meanVoltageAbs[-10:]) < 0.5 and condition_dict['AON'] == 1:
+        if np.mean(self._mean_voltage_abs[-10:]) < 0.5 and condition_dict['AON'] == 1:
             self.StartTime = 0
             self.ASATime = 0
             self.peak_detected = False
             self.voltage_below_35_time = None
             self.rate_of_change_calculated = False
             self.voltage_data_accumulated = np.array([], dtype=float)
-            self.ASA_Criteria = []  
+            self.ASA_Criteria = deque(maxlen=3)
             self.chunks_processed = 0
             self.mean_current = None
             self.PulsingZeroCrossing = []
@@ -419,23 +410,22 @@ class DW_Algorithm_orb:
 
 
     def arc_stable(self, voltage_data, condition_dict):
-        diff = np.diff(self.VoltageDownsaple)   #Calculate discrete differences along the dataset
+        diff = np.diff(self._voltage_downsample)   #Calculate discrete differences along the dataset
         voltage_slope = np.abs(np.mean(diff))   #
-        self.Slope_Criteria.append(voltage_slope)       
-        mean_slope = np.mean(self.Slope_Criteria[-30:])      
-        self.all_rolling_means.append(mean_slope)
+        self._slope_criteria.append(voltage_slope)       
+        mean_slope = np.mean(self._slope_criteria)
     
-        if self.meanVoltage[-1] > 3 and mean_slope < 0.0015 and self.condition_dict['ASA'] == 1 and self.condition_dict['AON'] == 1 and self.condition_dict['ASL'] == 0:
+        if self._mean_voltage[-1] > 3 and mean_slope < 0.0015 and self.condition_dict['ASA'] == 1 and self.condition_dict['AON'] == 1 and self.condition_dict['ASL'] == 0:
             condition_dict['ASL'] = 1 
           
 
 
     def arc_voltage(self, voltage_data, current_data, condition_dict):
-        if all(voltage < 3 for voltage in self.meanVoltage[-2:]) and self.meanCurrentAbs[-1] > 15 and self.condition_dict['AON'] == 1 and self.condition_dict['AUA'] == 0 and condition_dict['IMO'] == 1:
+        if all(voltage < 3 for voltage in self._mean_voltage[-2:]) and self._mean_current_abs[-1] > 15 and self.condition_dict['AON'] == 1 and self.condition_dict['AUA'] == 0 and condition_dict['IMO'] == 1:
             condition_dict['AUA'] = 1    #Arc Voltage to low
-        elif all(voltage > 15 for voltage in self.meanVoltage[-2:]) and self.meanCurrentAbs[-1] > 15 and self.condition_dict['AON'] == 1 and self.condition_dict['AUA'] == 0 and condition_dict['IMO'] == 1:
+        elif all(voltage > 15 for voltage in self._mean_voltage[-2:]) and self._mean_current_abs[-1] > 15 and self.condition_dict['AON'] == 1 and self.condition_dict['AUA'] == 0 and condition_dict['IMO'] == 1:
             condition_dict['AUA'] = 2    #Arc Voltage to high
-        elif all(3 < voltage < 15 for voltage in self.meanVoltage[-20:]) and condition_dict['IMO'] == 1:   # Voltage has to be betweeo 3 and 15 for 0.5 s. 
+        elif all(3 < voltage < 15 for voltage in self._mean_voltage[-20:]) and condition_dict['IMO'] == 1:   # Voltage has to be betweeo 3 and 15 for 0.5 s. 
             condition_dict['AUA'] = 0 
             
             
@@ -443,7 +433,7 @@ class DW_Algorithm_orb:
     def arc_start_failure(self): 
         
         if self.condition_dict['ASM'] == 1:
-            if sum(self.ArcAttemptTrack) == 120 and not self.condition_dict['AON']:    # HF (120 = 3 seconds)
+            if self._arc_attempt_track == 120 and not self.condition_dict['AON']:    # HF (120 = 3 seconds)
                 self.condition_dict['ASF'] = 1
                 self.condition_dict['ASA'] = 0
                 self.condition_dict['ASM'] = 0
@@ -451,7 +441,7 @@ class DW_Algorithm_orb:
                 self.condition_dict['ASQ'] = 0 
                 return True  
         elif self.condition_dict['ASM'] == 2:
-            if sum(self.ArcAttemptTrack) == 400 and not self.condition_dict['AON']:
+            if self._arc_attempt_track == 400 and not self.condition_dict['AON']:
                 self.condition_dict['ASF'] = 1
                 self.condition_dict['ASA'] = 0
                 self.condition_dict['ASM'] = 0
@@ -463,41 +453,36 @@ class DW_Algorithm_orb:
     def acdc(self, current_data, condition_dict):   
         checkPos = np.any(current_data[-1000:] > 0.1)
         checkNeg = np.any(current_data[-1000:] < -0.1)
-        self.CurrentSign.append(int(checkPos and checkNeg))
-        if self.condition_dict['AON'] == 1 and len(self.CurrentSign) > 5 and sum(self.CurrentSign[-5:]) >= 1 and self.condition_dict['IMO'] == 0:
+        self._current_sign.append(int(checkPos and checkNeg))
+        if self.condition_dict['AON'] == 1 and sum(self._current_sign) >= 1 and self.condition_dict['IMO'] == 0:
             self.condition_dict['IMO'] = 2   #AC
-        elif self.condition_dict['AON'] == 1 and len(self.CurrentSign) > 5 and sum(self.CurrentSign[-5:]) < 1 and self.condition_dict['IMO'] == 0:
+        elif self.condition_dict['AON'] == 1 and sum(self._current_sign) < 1 and self.condition_dict['IMO'] == 0:
             self.condition_dict['IMO'] = 1   #DC
 
     def polarity(self, voltage_data, condition_dict):   #NUR WENN DC, pos/neg relevant nach Arc On
-        if self.condition_dict['AON'] == 1 and self.meanVoltage[-1] > 0.1 and self.condition_dict['POL'] == 0:
+        if self.condition_dict['AON'] == 1 and self._mean_voltage[-1] > 0.1 and self.condition_dict['POL'] == 0:
             self.condition_dict['POL'] = 1            
-        elif self.condition_dict['AON'] == 1 and self.meanVoltage[-1] < 0.1 and self.condition_dict['POL'] == 0:
+        elif self.condition_dict['AON'] == 1 and self._mean_voltage[-1] < 0.1 and self.condition_dict['POL'] == 0:
             self.condition_dict['POL'] = 2    
 
     def turbulence(self, voltage_data, current_data, condition_dict):              
-        if self.condition_dict['AON'] == 1 and self.meanVoltageAbs[-1] > 4 and self.meanCurrentAbs[-1] > 15:# and self.condition_dict['AUA'] == 0:
-            latest_mean = self.meanVoltage[-1]
-            latest_range = np.max(self.VoltageDownsaple) - np.min(self.VoltageDownsaple)
+        if self.condition_dict['AON'] == 1 and self._mean_voltage_abs[-1] > 4 and self._mean_current_abs[-1] > 15:# and self.condition_dict['AUA'] == 0:
+            latest_mean = self._mean_voltage[-1]
+            latest_range = np.max(self._voltage_downsample) - np.min(self._voltage_downsample)
 
-            self.MeanArray.append(latest_mean)  # Directly set the rolling mean to the current mean
-            self.RangeArray.append(latest_range)
+            self._mean_array.append(latest_mean)  # Directly set the rolling mean to the current mean
+            self._range_array.append(latest_range)
             
-            if len(self.MeanArray) < 100:
-                RolMean = sum(self.MeanArray) / len(self.MeanArray)  
-                RolRange = sum(self.RangeArray) / len(self.RangeArray)  
-            else:
-                RolMean = sum(self.MeanArray[-100:]) / 100
-                RolRange = sum(self.RangeArray[-100:]) / 100
+            RolMean = sum(self._mean_array) / len(self._mean_array)  
+            RolRange = sum(self._range_array) / len(self._range_array)
           
             mean_deviation_percentage = (latest_mean/RolMean)-1
             range_deviation_percentage = (latest_range/RolRange)-1
             
-            self.all_rolling_means.append(range_deviation_percentage)
             if mean_deviation_percentage > self.threshold['TAVE'] and range_deviation_percentage > self.threshold['TRAN']:
                 self.condition_dict['TUR'] = 1
-                if not self.turbulence_times or self.chunks_processed - self.turbulence_times[-1] >= 20:
-                    self.turbulence_times.append(self.chunks_processed)
+                if not self._turbulence_times or self.chunks_processed - self._turbulence_times[-1] >= 20:
+                    self._turbulence_times.append(self.chunks_processed)
             elif mean_deviation_percentage < self.threshold['TAVE'] and range_deviation_percentage < self.threshold['TRAN']:
                 self.condition_dict['TUR'] = 0
 
@@ -505,9 +490,9 @@ class DW_Algorithm_orb:
     def gas_coverage(self):
         #Using binary search: Checks the first index which is relevant for us if we want to check possible turbulences in the last 400 values. 
         start_index = self.chunks_processed - 400  
-        insertion_point = bisect.bisect_left(self.turbulence_times, start_index)
+        insertion_point = bisect.bisect_left(self._turbulence_times, start_index)
         
-        if len(self.turbulence_times[insertion_point:]) >= 3:
+        if insertion_point > len(self._turbulence_times) - 3:  # if more than 2 turbulences in last 400 chunks
             self.condition_dict['GCI'] = 1
             return True
         else:
@@ -515,38 +500,32 @@ class DW_Algorithm_orb:
             return False
 
     def gas_flow_rate(self):
-        if self.condition_dict['AON'] == 1 and sum(self.ArcAttemptTrack) > 200 and self.meanCurrentAbs[-1] > 15 and self.condition_dict['TUR'] == 0 and (self.chunks_processed - self.ASATime) > 60 and len(self.MeanArray) > 2: 
-            if len(self.MeanArray) < 50:
-                RolMean = sum(self.MeanArray[:-1]) / (len(self.MeanArray) - 1)
-            else:
-                RolMean = sum(self.MeanArray[-51:-1]) / 50                     
+        if self.condition_dict['AON'] == 1 and self._arc_attempt_track > 200 and self._mean_current_abs[-1] > 15 and self.condition_dict['TUR'] == 0 and (self.chunks_processed - self.ASATime) > 60 and len(self._mean_array) > 2: 
+            
+            RolMean = np.mean(self._mean_array)  # TODO: check if this change negatively impacts numbers
                     
-            shift = np.abs(self.meanVoltage[-1] - RolMean)
-                        
-            if len(self.VoltageStd) >= 50:
-                rolling_std = sum(self.VoltageStd[-51:-1]) / 50  
-            elif len(self.VoltageStd) < 50:
-                rolling_std = sum(self.VoltageStd[:-1]) / (len(self.VoltageStd)-1)
+            shift = np.abs(self._mean_voltage[-1] - RolMean)
+
+            rolling_std = np.mean(self._voltage_std)
             
             if rolling_std < 0.045 and shift < 0.2 and rolling_std is not None:
-                self.GasFlowCriteria.append(1)
+                self._gas_flow_criteria.append(1)
             elif 0.045 <= rolling_std <= 0.055 and shift < 0.2 and rolling_std is not None:
-                self.GasFlowCriteria.append(2)
+                self._gas_flow_criteria.append(2)
             elif 0.055 <= rolling_std and shift < 0.2 and rolling_std is not None:
-                self.GasFlowCriteria.append(3)
+                self._gas_flow_criteria.append(3)
             
-            if len(self.GasFlowCriteria) >= 20:
-                last_ten = self.GasFlowCriteria[-20:]
-                if all(x == last_ten[0] for x in last_ten):
-                        self.condition_dict['GFR'] = last_ten[0]
+            if len(self._gas_flow_criteria) >= 20:
+                if all(x == self._gas_flow_criteria[0] for x in self._gas_flow_criteria):
+                        self.condition_dict['GFR'] = self._gas_flow_criteria[0]
 
 
    
     def pulsing(self, voltage_data, current_data, condition_dict):        
-        pulsing = 1 if np.max(self.meanCurrentAbs[-10:]) - np.min(self.meanCurrentAbs[-10:]) > 5 and self.condition_dict['IMO'] == 1 else 0
+        pulsing = 1 if np.max(self._mean_current_abs[-10:]) - np.min(self._mean_current_abs[-10:]) > 5 and self.condition_dict['IMO'] == 1 else 0
 
         if self.condition_dict['AON'] == 1 and (self.chunks_processed - self.ASATime) < 400 and self.condition_dict['PT1'] == 0 and pulsing == 1:
-            self.CurrentMeanArray.append(self.meanCurrent[-1])
+            self.CurrentMeanArray.append(self._mean_current[-1])
             
             if len(self.CurrentMeanArray) > 120:
                 current_mean_deque = deque(self.CurrentMeanArray, maxlen=120)
@@ -578,7 +557,7 @@ class DW_Algorithm_orb:
             
             # Condition for updating histograms and current buffer
             if self.condition_dict['PI1'] == 0:
-                if len(self.PulsCurrentBuffer) < 100000:
+                if len(self.PulsCurrentBuffer) < 100000:  # TODO: check if switching from length 100'000 reduces hist quality - switch for consistency with weld_stats deque
                     self.PulsCurrentBuffer.extend(current_data)
                 else:
                     hist, bin_edges = np.histogram(self.PulsCurrentBuffer, bins=1000, density=True)
@@ -677,15 +656,15 @@ class DW_Algorithm_orb:
         self.DownslopeTime = 0
 
              #Global Metrics
-        self.meanVoltage = []
-        self.meanVoltageAbs = []
-        self.meanCurrent = []
-        self.meanCurrentAbs = []
-        self.VoltageDownsaple = None
-        self.CurrentDownsaple = None
+        self._mean_voltage = []
+        self._mean_voltage_abs = []
+        self._mean_current = []
+        self._mean_current_abs = []
+        self._voltage_downsample = None
+        self._current_downsample = None
         self.chunks_processed = 0
-        self.ArcAttemptTrack = []
-        self.VoltageStd = []
+        self._arc_attempt_track = 0
+        self._voltage_std = deque(maxlen=50)
         self.maxVoltageValue = []
         self.minVoltageValue = []
         self.slopes = []
@@ -697,24 +676,23 @@ class DW_Algorithm_orb:
         self.DownslopeTime = 0
         
         #Arc On
-        self.ArcOnCriteria = []          
+        self._arc_on_criteria = deque(maxlen=10)    
         #Arc Start 
-        self.ASA_Criteria = []  
+        self.ASA_Criteria = deque(maxlen=3)
         self.ASATime = 0
         #Arc Start Time        
         self.StartTime = 0        
         self.HFStartDetect = 0        
-        #Arc Stable      
-        self.Slope_Criteria = []
+        #Arc Stable
+        self._slope_criteria = deque(maxlen=30)
         #ACDC
-        self.CurrentSign = []           
+        self._current_sign = deque(maxlen=5)
         #Turbulence
-        self.MeanArray = []
-        self.RangeArray = []
-        self.all_rolling_means = []
-        self.turbulence_times = []
+        self._mean_array = deque(maxlen=100)
+        self._range_array = deque(maxlen=100)
+        self._turbulence_times = deque(maxlen=5)  # minimum 3
         #Gas Flow Rate
-        self.GasFlowCriteria = []
+        self._gas_flow_criteria = deque(maxlen=20)
         
         #Arc Quality
         self.peak_detected = False
@@ -738,8 +716,6 @@ class DW_Algorithm_orb:
         self.PulsCrossingUpwards = []
         self.PulsCrossingDownwards = []
         self.hasProcessedVoltages = False
-        self.PulsCrossingUpwardsVoltage = []
-        self.PulsCrossingDownwardsVoltage = []
         
         
         # Orbital Autocalibration

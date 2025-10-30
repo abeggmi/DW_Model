@@ -9,8 +9,8 @@ def heat_input(self):
         return 0 
 
     if valid_velocity > 1e-6:  # Avoid division by zero
-        heat_input = eta*(self.meanVoltage[-1] * self.meanCurrent[-1]) / valid_velocity
+        heat_input = eta*(self._mean_voltage[-1] * self._mean_current[-1]) / valid_velocity
         self.heat_input_list.append(heat_input)
     else:
         self.heat_input_list.append(0) # If velocity is invalid , set heat input to 0
-    #print(self.heat_input_list[-1], self.meanVoltage[-1], self.meanCurrent[-1], valid_velocity)
+    #print(self.heat_input_list[-1], self._mean_voltage[-1], self._mean_current[-1], valid_velocity)

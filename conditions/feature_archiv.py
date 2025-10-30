@@ -3,10 +3,10 @@
 """
    
     def pulsing(self, voltage_data, current_data, condition_dict):        
-        pulsing = 1 if np.max(self.meanCurrentAbs[-10:]) - np.min(self.meanCurrentAbs[-10:]) > 5 and self.condition_dict['IMO'] == 1 else 0
+        pulsing = 1 if np.max(self._mean_current_abs[-10:]) - np.min(self._mean_current_abs[-10:]) > 5 and self.condition_dict['IMO'] == 1 else 0
 
         if self.condition_dict['AON'] == 1 and (self.chunks_processed - self.ASATime) < 600 and self.condition_dict['PT1'] == 0 and pulsing == 1:
-            self.CurrentMeanArray.append(self.meanCurrent[-1])
+            self.CurrentMeanArray.append(self._mean_current[-1])
             
             if len(self.CurrentMeanArray) > 120:
                 current_mean_deque = deque(self.CurrentMeanArray, maxlen=120)
@@ -38,10 +38,10 @@
             
             # Condition for updating histograms and current buffer
             if self.condition_dict['PI1'] == 0:
-                if len(self.PulsCurrentBuffer) < 100000:
-                    self.PulsCurrentBuffer.extend(current_data)
+                if len(self._puls_current_buffer) < 100000:
+                    self._puls_current_buffer.extend(current_data)
                 else:
-                    hist, bin_edges = np.histogram(self.PulsCurrentBuffer, bins=5000, density=True)
+                    hist, bin_edges = np.histogram(self._puls_current_buffer, bins=5000, density=True)
                     bin_centers = (bin_edges[:-1] + bin_edges[1:]) / 2
                     I1_index = np.argmax(hist)
                     I1 = round(bin_centers[I1_index], 2)
@@ -80,20 +80,20 @@
 
 
     def pulsingV3(self, voltage_data, current_data, condition_dict):
-            pulsing = 1 if np.max(self.meanCurrentAbs[-10:]) - np.min(self.meanCurrentAbs[-10:]) > 5 and condition_dict['IMO'] == 1 else 0
+            pulsing = 1 if np.max(self._mean_current_abs[-10:]) - np.min(self._mean_current_abs[-10:]) > 5 and condition_dict['IMO'] == 1 else 0
 
             if condition_dict['AON'] == 1 and (self.chunks_processed - self.ASATime) > 300 and self.kmeansFlag == 0 and pulsing == 1:
-                self.CurrentMeanArray.append(self.meanCurrent[-1])
-                # Collect data until PulsCurrentBuffer and PulsVoltageBuffer reach the desired size
-                if len(self.PulsCurrentBuffer) < 100000:
-                    self.PulsCurrentBuffer.extend(current_data)
-                    self.PulsVoltageBuffer.extend(voltage_data)
+                self.CurrentMeanArray.append(self._mean_current[-1])
+                # Collect data until _puls_current_buffer and _puls_voltage_buffer reach the desired size
+                if len(self._puls_current_buffer) < 100000:
+                    self._puls_current_buffer.extend(current_data)
+                    self._puls_voltage_buffer.extend(voltage_data)
                 
                 # Perform K-means clustering once buffer has enough data
-                if len(self.PulsCurrentBuffer) >= 100000:
+                if len(self._puls_current_buffer) >= 100000:
                     
                     # Combine current and voltage data into a 2D array for simultaneous K-means clustering
-                    combined_data = np.column_stack((self.PulsCurrentBuffer[-100000:], self.PulsVoltageBuffer[-100000:]))
+                    combined_data = np.column_stack((self._puls_current_buffer[-100000:], self._puls_voltage_buffer[-100000:]))
                     kmeans = KMeans(n_clusters=2, random_state=0).fit(combined_data)
                     centers = kmeans.cluster_centers_
                     labels = kmeans.labels_
