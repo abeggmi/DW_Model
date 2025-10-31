@@ -146,7 +146,7 @@ class DW_Algorithm:
         
         self.time_ticker()
         self.update_metrics()
-        self._check_buffers()
+        #self._check_buffers()
 
         self.voltage_buffer = np.array(self.data_handler.voltage_buffer)
         self.current_buffer = np.array(self.data_handler.current_buffer)
