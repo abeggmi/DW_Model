@@ -32,14 +32,13 @@ def pulsing(self, voltage_data, current_data):
     # State 1: Listening (Buffering)
     #pulsing = 1 if np.max(self._mean_current_abs[-10:]) - np.min(self._mean_current_abs[-10:]) > 5 and self.condition_dict['IMO'] == 1 else 0
 
-    if self.condition_dict['AON'] == 1 and (self.chunks_processed - self.ASATime) > 300 and self.kmeansFlag == 0 and (self.pulsing == 1 or self.pulsing == 0):
+    if self.condition_dict['AON'] == 1 and (self.chunks_processed - self.ASATime) > 30 and self.kmeansFlag == 0 and (self.pulsing == 1 or self.pulsing == 0):
 
         # Append current_data and voltage_data to buffers
         self._puls_current_buffer.extend(current_data[-1000:])
         self._puls_voltage_buffer.extend(voltage_data[-1000:])
         if len(self._puls_current_buffer) >= 10000 and self.kmeansFlag == 0:
             self.pulsing = 1 if np.max(self._puls_current_buffer) - np.min(self._puls_current_buffer) > 20 else 2
-            print('Pulsing state:', self.pulsing)
         
         # Check if buffer has enough data
         if len(self._puls_current_buffer) >= 50000 and self.kmeansFlag == 0 and self.pulsing == 1:
@@ -52,8 +51,8 @@ def pulsing(self, voltage_data, current_data):
             #    return
             # Extract the last 50000 data points
             np.set_printoptions(threshold=sys.maxsize)
-            current_buffer = np.array(self._puls_current_buffer[::downsampling_factor])
-            voltage_buffer = np.array(self._puls_voltage_buffer[::downsampling_factor])
+            current_buffer = np.array(self._puls_current_buffer)[::downsampling_factor]
+            voltage_buffer = np.array(self._puls_voltage_buffer)[::downsampling_factor]
             # Compute threshold for current
             thresh = np.mean(current_buffer)
             self.thresh = thresh  # Store thresh for running mode

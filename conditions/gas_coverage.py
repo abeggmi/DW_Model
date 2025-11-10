@@ -1,8 +1,8 @@
 import numpy as np
 import bisect
 
-def turbulence(self):             
-    if self.condition_dict['AON'] == 1 and self._mean_voltage_abs[-1] > 4 and self._mean_current_abs[-1] > 15 and self.condition_dict['IMO'] == 1 and self.condition_dict['PI1'] == 0 and self.condition_dict['ASM'] == 1: # and self.condition_dict['AUA'] == 0:
+def turbulence(self):
+    if self.condition_dict['AON'] == 1 and self.pulsing == 0 and self._mean_voltage_abs[-1] > 4 and self._mean_current_abs[-1] > 15 and self.condition_dict['IMO'] == 1 and self.condition_dict['PI1'] == 0 and self.condition_dict['ASM'] == 1: # and self.condition_dict['AUA'] == 0:
         latest_mean = self._mean_voltage[-1]
         latest_range = np.max(self._voltage_downsample) - np.min(self._voltage_downsample)
 

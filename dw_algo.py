@@ -347,6 +347,7 @@ class DW_Algorithm:
         # Pulsing
         self.hasProcessedVoltages = False
         self.thresh = 0
+        self.pulsing = 0
 
         # Initialize additional variables for real-time mode
         self.last_pulse_type = None  # 'rising' or 'falling'
