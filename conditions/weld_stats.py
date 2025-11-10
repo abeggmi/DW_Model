@@ -328,11 +328,11 @@ def in_specification(self):
                             in_spec_state = 0
 
                     case 'Voltage':
-                        if params['enabled'] and (any(abs(voltage - params['value']) > params['precision'] for voltage in self._mean_voltage[-2:])):
+                        if params['enabled'] and (abs(self._mean_voltage[-1]- params['value']) > params['precision']):
                             in_spec_state = in_spec_state | 2**7 
 
                     case 'Current':
-                        if params['enabled'] and (any(abs(current - params['value']) > params['precision'] for current in self._mean_current[-2:])):
+                        if params['enabled'] and (abs(self._mean_current[-1]- params['value']) > params['precision']):
                             in_spec_state = in_spec_state | 2**8
 
                     case 'velocity':

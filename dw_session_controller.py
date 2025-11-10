@@ -19,6 +19,7 @@ class DWSessionController:
             self.dw_algorithm = DW_Algorithm(self._technical_config)
         elif self.mode == 1:
             self.dw_algorithm = DW_Algorithm_orb(self.dw_stats)
+        self.dw_algorithm.set_specification(self.specification)
 
         
     def reset(self):
