@@ -258,7 +258,6 @@ class DW_Algorithm:
     def set_specification(self, specification):
         self.specification.clear()
         for spec in specification['parameter']:
-            print(spec)
             self.specification[spec['name']] = {
                 'enabled': bool(spec['active']),
                 'value': float(spec['expected_value']),
